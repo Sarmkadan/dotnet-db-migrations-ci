@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/dotnet-db-migrations-ci/">
+    <Project Path="src/dotnet-db-migrations-ci/DotnetDbMigrationsCi.csproj" />
+  </Folder>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/dotnet-db-migrations-ci.Tests/">
+    <Project Path="tests/dotnet-db-migrations-ci.Tests/DotnetDbMigrationsCi.Tests.csproj" />
+  </Folder>
+</Solution>
