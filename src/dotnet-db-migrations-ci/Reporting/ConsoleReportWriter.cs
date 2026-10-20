@@ -1,0 +1,80 @@
+namespace DotnetDbMigrationsCi.Reporting;
+
+/// <summary>
+/// Writes a human-readable migration safety report suitable for CI logs.
+/// </summary>
+public sealed class ConsoleReportWriter : IMigrationReportWriter
+{
+    private readonly bool _includeSql;
+
+    /// <summary>
+    /// Creates a new <see cref="ConsoleReportWriter"/>.
+    /// </summary>
+    /// <param name="includeSql">When <c>true</c>, appends the generated SQL after the result line.</param>
+    public ConsoleReportWriter(bool includeSql = false)
+    {
+        _includeSql = includeSql;
+    }
+
+    /// <inheritdoc />
+    public async Task WriteAsync(MigrationDryRunResult result, TextWriter output, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(output);
+
+        await output.WriteLineAsync("Migration safety report".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await output.WriteLineAsync("=======================".AsMemory(), cancellationToken).ConfigureAwait(false);
+
+        if (result.Findings.Count == 0)
+        {
+            await output.WriteLineAsync("No findings.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            int dangerousCount = 0;
+            int warningCount = 0;
+            int safeCount = 0;
+
+            foreach (var finding in result.Findings)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                string level = $"[{finding.Level}]";
+                string line = $"{level,-12} {finding.RuleId,-12} {finding.Migration}  {finding.Operation}";
+                await output.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
+
+                string messageLine = $"{"",12} {finding.Message}";
+                await output.WriteLineAsync(messageLine.AsMemory(), cancellationToken).ConfigureAwait(false);
+
+                switch (finding.Level)
+                {
+                    case MigrationRiskLevel.Dangerous:
+                        dangerousCount++;
+                        break;
+                    case MigrationRiskLevel.Warning:
+                        warningCount++;
+                        break;
+                    case MigrationRiskLevel.Safe:
+                        safeCount++;
+                        break;
+                }
+            }
+
+            await output.WriteLineAsync(default(ReadOnlyMemory<char>), cancellationToken).ConfigureAwait(false);
+            string summary = $"Findings: {result.Findings.Count} (dangerous {dangerousCount}, warning {warningCount}, safe {safeCount})";
+            await output.WriteLineAsync(summary.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        string resultLine = result.Blocked ? "Result: BLOCKED" : "Result: OK";
+        await output.WriteLineAsync(resultLine.AsMemory(), cancellationToken).ConfigureAwait(false);
+
+        if (_includeSql)
+        {
+            await output.WriteLineAsync(default(ReadOnlyMemory<char>), cancellationToken).ConfigureAwait(false);
+            await output.WriteLineAsync("--- SQL ---".AsMemory(), cancellationToken).ConfigureAwait(false);
+            await output.WriteLineAsync(result.Sql.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+}
