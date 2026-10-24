@@ -20,6 +20,9 @@ dotnet pack src/dotnet-db-migrations-ci -c Release
 ## Architecture
 
 - `IMigrationDryRunner` / `MigrationDryRunner` - orchestrates: script generation -> rule evaluation -> outputs
+- `IMigrationOperationSource` - supplies `PendingMigration` records (id + operations) for a from/to range; from exclusive, to inclusive, null = open end
+- `IMigrationScriptGenerator` - renders the SQL script for the same from/to range; `MigrationDryRunner` takes both via its 4-arg constructor
+- `InMemoryMigrationOperationSource` - implements both over a fixed ordered list; used by tests and callers that already hold operations
 - `IMigrationSafetyRule` - one rule per operation type; stateless; receives `MigrationOperation` as `object` so the core stays EF-version-agnostic
 - `MigrationFinding`, `MigrationDryRunResult` - immutable records returned to the caller
 - `MigrationRiskLevel` - `Safe < Warning < Dangerous`; `Blocked` = any finding >= `Options.FailOn`
