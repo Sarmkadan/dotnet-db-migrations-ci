@@ -29,6 +29,9 @@ public static class ServiceCollectionExtensions
             optionsBuilder.Configure(configure);
         }
 
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<MigrationSafetyOptions>, MigrationSafetyOptionsValidator>());
+        optionsBuilder.ValidateOnStart();
+
         foreach (IMigrationSafetyRule rule in DefaultRules.All())
         {
             services.TryAddEnumerable(ServiceDescriptor.Singleton(typeof(IMigrationSafetyRule), rule.GetType()));

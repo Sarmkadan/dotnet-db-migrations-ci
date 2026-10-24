@@ -35,10 +35,12 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
     /// or two rules whose ids are equal ignoring case.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException"><see cref="MigrationSafetyOptions.FailOn"/> is not a defined <see cref="MigrationRiskLevel"/> value.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="options"/> has other problems; see <see cref="MigrationSafetyOptions.EnsureValid"/>.</exception>
     public MigrationDryRunner(MigrationSafetyOptions options, IEnumerable<IMigrationSafetyRule> rules)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         ValidateFailOn(_options);
+        _options.EnsureValid();
 
         List<IMigrationSafetyRule> materialised = (rules ?? throw new ArgumentNullException(nameof(rules))).ToList();
         ValidateRules(materialised);
@@ -60,6 +62,7 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
     /// or two rules whose ids are equal ignoring case.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException"><see cref="MigrationSafetyOptions.FailOn"/> is not a defined <see cref="MigrationRiskLevel"/> value.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="options"/> has other problems; see <see cref="MigrationSafetyOptions.EnsureValid"/>.</exception>
     public MigrationDryRunner(
         MigrationSafetyOptions options,
         IEnumerable<IMigrationSafetyRule> rules,
