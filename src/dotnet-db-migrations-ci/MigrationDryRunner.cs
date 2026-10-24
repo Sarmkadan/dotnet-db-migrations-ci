@@ -1,3 +1,7 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace DotnetDbMigrationsCi;
 
 /// <summary>
@@ -6,6 +10,15 @@ namespace DotnetDbMigrationsCi;
 /// </summary>
 public sealed class MigrationDryRunner : IMigrationDryRunner
 {
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    private static readonly JsonSerializerOptions ReportJsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
     private readonly MigrationSafetyOptions _options;
     private readonly IReadOnlyList<IMigrationSafetyRule> _rules;
     private readonly IMigrationOperationSource? _operationSource;
@@ -41,9 +54,20 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
     }
 
     /// <inheritdoc />
-    public Task<string> GenerateScriptAsync(CancellationToken cancellationToken = default)
+    /// <exception cref="InvalidOperationException">
+    /// The runner was created with the 2-argument constructor and therefore has no <see cref="IMigrationScriptGenerator"/>.
+    /// </exception>
+    public async Task<string> GenerateScriptAsync(CancellationToken cancellationToken = default)
     {
-        throw new NotImplementedException();
+        if (_scriptGenerator is null)
+        {
+            throw new InvalidOperationException(
+                "GenerateScriptAsync requires an IMigrationScriptGenerator. Create the runner with the 4-argument constructor that takes an operation source and a script generator.");
+        }
+
+        return await _scriptGenerator
+            .GenerateAsync(_options.FromMigration, _options.ToMigration, _options.Idempotent, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -88,8 +112,39 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
     }
 
     /// <inheritdoc />
-    public Task<MigrationDryRunResult> RunAsync(CancellationToken cancellationToken = default)
+    /// <exception cref="InvalidOperationException">
+    /// The runner was created with the 2-argument constructor; see <see cref="GenerateScriptAsync"/> and <see cref="AnalyzeAsync"/>.
+    /// </exception>
+    public async Task<MigrationDryRunResult> RunAsync(CancellationToken cancellationToken = default)
     {
-        throw new NotImplementedException();
+        string sql = await GenerateScriptAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<MigrationFinding> findings = await AnalyzeAsync(cancellationToken).ConfigureAwait(false);
+        bool blocked = findings.Any(finding => finding.Level >= _options.FailOn);
+
+        if (_options.OutputScriptPath is not null)
+        {
+            EnsureParentDirectory(_options.OutputScriptPath);
+            await File.WriteAllTextAsync(_options.OutputScriptPath, sql, Utf8NoBom, cancellationToken).ConfigureAwait(false);
+        }
+
+        var result = new MigrationDryRunResult(sql, findings, blocked);
+
+        if (_options.OutputReportPath is not null)
+        {
+            EnsureParentDirectory(_options.OutputReportPath);
+            await using var stream = File.Create(_options.OutputReportPath);
+            await JsonSerializer.SerializeAsync(stream, result, ReportJsonOptions, cancellationToken).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    private static void EnsureParentDirectory(string path)
+    {
+        string? directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
     }
 }
