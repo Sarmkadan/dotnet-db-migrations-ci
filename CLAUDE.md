@@ -14,6 +14,7 @@ dotnet pack src/dotnet-db-migrations-ci -c Release
 ## Layout
 
 - `src/dotnet-db-migrations-ci/` - library `DotnetDbMigrationsCi` (net8.0, NuGet-packable)
+- `src/dotnet-db-migrations-ci/DependencyInjection/` - `AddMigrationSafety`, `AddMigrationSafetyRule<T>`, `AddMigrationReportWriter<T>` extensions for `IServiceCollection`
 - `tests/dotnet-db-migrations-ci.Tests/` - xunit tests
 - `Directory.Build.props` - shared compiler settings (Nullable, latest LangVersion, TreatWarningsAsErrors)
 
@@ -28,6 +29,7 @@ dotnet pack src/dotnet-db-migrations-ci -c Release
 - `MigrationRiskLevel` - `Safe < Warning < Dangerous`; `Blocked` = any finding >= `Options.FailOn`
 - `IMigrationReportWriter` - output formatting (console/JSON/GH annotations), separate from analysis
 - `MigrationSafetyOptions` - all knobs; no hidden defaults elsewhere
+- `ServiceCollectionExtensions` (`DotnetDbMigrationsCi.DependencyInjection`) - `AddMigrationSafety` registers options, every `DefaultRules.All()` rule (by runtime type, idempotent), and a scoped `IMigrationDryRunner`; the caller still supplies `IMigrationOperationSource` and `IMigrationScriptGenerator`
 
 ## Conventions
 

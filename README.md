@@ -128,6 +128,31 @@ dotnet add package DotnetDbMigrationsCi
 
 Requires .NET 8.0 or later.
 
+### Dependency injection
+
+With `Microsoft.Extensions.DependencyInjection`, `AddMigrationSafety` registers `MigrationSafetyOptions`, every built-in rule, and a scoped `IMigrationDryRunner`:
+
+```csharp
+using DotnetDbMigrationsCi.DependencyInjection;
+
+services.AddMigrationSafety(options =>
+{
+    options.FailOn = MigrationRiskLevel.Warning;
+    options.SuppressedRules.Add("DropIndex");
+});
+
+// Your app must also register these two. InMemoryMigrationOperationSource implements both.
+var source = new InMemoryMigrationOperationSource(migrations);
+services.AddSingleton<IMigrationOperationSource>(source);
+services.AddSingleton<IMigrationScriptGenerator>(source);
+
+// Optional: custom rules and report writers.
+services.AddMigrationSafetyRule<TempTableRule>();
+services.AddMigrationReportWriter<GitHubAnnotationsReportWriter>();
+```
+
+Calling `AddMigrationSafety` more than once does not duplicate rules. Resolve `IMigrationDryRunner` from a scope, because it is registered as scoped.
+
 ## Reports and CI integration
 
 `MigrationDryRunner.RunAsync()` returns one `MigrationDryRunResult` (the SQL, the findings, and `Blocked`). Three writers in `DotnetDbMigrationsCi.Reporting` format that same result for different sinks. Each one implements `IMigrationReportWriter`, writes only to the `TextWriter` you pass in, and does not touch the file system.
