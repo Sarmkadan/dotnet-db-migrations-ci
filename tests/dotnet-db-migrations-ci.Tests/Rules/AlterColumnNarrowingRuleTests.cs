@@ -38,6 +38,12 @@ public class AlterColumnNarrowingRuleTests
         };
     }
 
+    [Fact]
+    public void Id_IsNarrowColumn()
+    {
+        Assert.Equal("NarrowColumn", new AlterColumnNarrowingRule().Id);
+    }
+
     [Theory]
     [InlineData("nvarchar(100)", "nvarchar(50)")]
     [InlineData("NVARCHAR(100)", "nvarchar(50)")]
@@ -106,6 +112,36 @@ public class AlterColumnNarrowingRuleTests
         var rule = new AlterColumnNarrowingRule();
 
         Assert.Empty(rule.Evaluate("20261024_RelaxCode", CreateAlter("nvarchar(50)", "nvarchar(50)", oldNullable, newNullable)));
+    }
+
+    [Fact]
+    public void Evaluate_WideningAndStillNullable_ReturnsNoFindings()
+    {
+        var rule = new AlterColumnNarrowingRule();
+
+        Assert.Empty(rule.Evaluate("20261024_WidenRelaxCode", CreateAlter("nvarchar(50)", "nvarchar(100)", oldNullable: true, newNullable: true)));
+    }
+
+    [Theory]
+    [InlineData("nvarchar(100)", "nvarchar(50)", true)]
+    [InlineData("nvarchar(50)", "nvarchar(100)", false)]
+    [InlineData("NVARCHAR(MAX)", "nvarchar(4000)", true)]
+    [InlineData("nvarchar(10)", "nvarchar(max)", false)]
+    [InlineData("varchar(10)", "nvarchar(10)", false)]
+    [InlineData("bigint", "int", true)]
+    [InlineData("int", "smallint", true)]
+    [InlineData("tinyint", "bigint", false)]
+    [InlineData("INT", "int", false)]
+    [InlineData("decimal(18,4)", "decimal(18,2)", true)]
+    [InlineData("decimal(10,2)", "decimal(18,2)", false)]
+    [InlineData("numeric(18,2)", "decimal(18,2)", false)]
+    [InlineData(null, "int", false)]
+    [InlineData("int", null, false)]
+    [InlineData("geography", "int", false)]
+    [InlineData("nvarchar( 100 )", "nvarchar(50)", true)]
+    public void SqlTypeWidth_IsNarrowing_JudgesOnlyKnownFamilies(string? oldType, string? newType, bool expected)
+    {
+        Assert.Equal(expected, SqlTypeWidth.IsNarrowing(oldType, newType));
     }
 
     [Fact]
