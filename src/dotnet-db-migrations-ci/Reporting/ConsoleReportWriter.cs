@@ -17,11 +17,17 @@ public sealed class ConsoleReportWriter : IMigrationReportWriter
     }
 
     /// <inheritdoc />
-    public async Task WriteAsync(MigrationDryRunResult result, TextWriter output, CancellationToken cancellationToken = default)
+    public Task WriteAsync(MigrationDryRunResult result, TextWriter output, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(output);
+        cancellationToken.ThrowIfCancellationRequested();
 
+        return WriteCoreAsync(result, output, cancellationToken);
+    }
+
+    private async Task WriteCoreAsync(MigrationDryRunResult result, TextWriter output, CancellationToken cancellationToken)
+    {
         await output.WriteLineAsync("Migration safety report".AsMemory(), cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync("=======================".AsMemory(), cancellationToken).ConfigureAwait(false);
 

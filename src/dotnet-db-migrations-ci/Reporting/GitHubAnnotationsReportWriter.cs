@@ -24,11 +24,17 @@ public sealed class GitHubAnnotationsReportWriter : IMigrationReportWriter
     }
 
     /// <inheritdoc />
-    public async Task WriteAsync(MigrationDryRunResult result, TextWriter output, CancellationToken cancellationToken = default)
+    public Task WriteAsync(MigrationDryRunResult result, TextWriter output, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(output);
+        cancellationToken.ThrowIfCancellationRequested();
 
+        return WriteCoreAsync(result, output, cancellationToken);
+    }
+
+    private async Task WriteCoreAsync(MigrationDryRunResult result, TextWriter output, CancellationToken cancellationToken)
+    {
         int atOrAboveThreshold = 0;
 
         foreach (var finding in result.Findings)

@@ -32,13 +32,17 @@ public sealed class JsonReportWriter : IMigrationReportWriter
     }
 
     /// <inheritdoc />
-    public async Task WriteAsync(MigrationDryRunResult result, TextWriter output, CancellationToken cancellationToken = default)
+    public Task WriteAsync(MigrationDryRunResult result, TextWriter output, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(output);
-
         cancellationToken.ThrowIfCancellationRequested();
 
+        return WriteCoreAsync(result, output, cancellationToken);
+    }
+
+    private async Task WriteCoreAsync(MigrationDryRunResult result, TextWriter output, CancellationToken cancellationToken)
+    {
         var dto = ToDto(result);
         string json = JsonSerializer.Serialize(dto, ReportOptions);
 
