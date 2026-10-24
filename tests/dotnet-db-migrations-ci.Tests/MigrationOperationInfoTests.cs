@@ -6,6 +6,7 @@ public class MigrationOperationInfoTests
 {
     private sealed class DropColumnOperation
     {
+        public string? Schema { get; set; }
         public string? Table { get; set; }
         public string? Name { get; set; }
     }
@@ -26,6 +27,7 @@ public class MigrationOperationInfoTests
         public string? Table { get; set; }
         public string? Name { get; set; }
         public string? ColumnType { get; set; }
+        public bool IsNullable { get; set; }
         public AddColumnOperation? OldColumn { get; set; }
     }
 
@@ -47,6 +49,19 @@ public class MigrationOperationInfoTests
         public string? Sql { get; set; }
     }
 
+    // Not an EF Core operation: the type name has no "Operation" suffix, so Kind must keep it unchanged.
+    private sealed class CustomStep
+    {
+        public string? Name { get; set; }
+    }
+
+    // Declares "table" in lowercase; reflection matches property names case-sensitively, so Table must stay null.
+    private sealed class LowercaseTableOperation
+    {
+        public string? table { get; set; }
+        public string? Name { get; set; }
+    }
+
     [Fact]
     public void From_NullOperation_Throws()
     {
@@ -66,6 +81,45 @@ public class MigrationOperationInfoTests
         Assert.Null(info.IsNullable);
         Assert.False(info.HasDefault);
         Assert.Null(info.OldColumn);
+    }
+
+    [Fact]
+    public void Kind_StripsOperationSuffix()
+    {
+        var info = MigrationOperationInfo.From(new DropTableOperation { Name = "Customers" });
+
+        Assert.Equal("DropTable", info.Kind);
+    }
+
+    [Fact]
+    public void Kind_TypeWithoutOperationSuffix_IsKeptAsIs()
+    {
+        var info = MigrationOperationInfo.From(new CustomStep { Name = "Step" });
+
+        Assert.Equal("CustomStep", info.Kind);
+    }
+
+    [Fact]
+    public void From_MissingProperties_AreNull()
+    {
+        var info = MigrationOperationInfo.From(new SqlOperation { Sql = "SELECT 1" });
+
+        Assert.Null(info.Schema);
+        Assert.Null(info.Table);
+        Assert.Null(info.Name);
+        Assert.Null(info.NewName);
+        Assert.Null(info.ColumnType);
+        Assert.Null(info.IsNullable);
+        Assert.Null(info.OldColumn);
+    }
+
+    [Fact]
+    public void From_PropertyNameIsCaseSensitive_LowercaseTableIsIgnored()
+    {
+        var info = MigrationOperationInfo.From(new LowercaseTableOperation { table = "Orders", Name = "Code" });
+
+        Assert.Null(info.Table);
+        Assert.Equal("Code", info.Name);
     }
 
     [Fact]
@@ -102,6 +156,14 @@ public class MigrationOperationInfoTests
     }
 
     [Fact]
+    public void From_AddColumnWithoutAnyDefault_HasDefaultIsFalse()
+    {
+        var info = MigrationOperationInfo.From(new AddColumnOperation { Table = "Orders", Name = "Note" });
+
+        Assert.False(info.HasDefault);
+    }
+
+    [Fact]
     public void From_AlterColumn_BuildsOldColumn()
     {
         var operation = new AlterColumnOperation
@@ -121,6 +183,14 @@ public class MigrationOperationInfoTests
     }
 
     [Fact]
+    public void From_NonAlterOperation_OldColumnIsNull()
+    {
+        var info = MigrationOperationInfo.From(new AddColumnOperation { Table = "Orders", Name = "Note" });
+
+        Assert.Null(info.OldColumn);
+    }
+
+    [Fact]
     public void From_RawSql_ReadsSql()
     {
         var info = MigrationOperationInfo.From(new SqlOperation { Sql = "EXEC sp_rename 'a', 'b'" });
@@ -136,6 +206,14 @@ public class MigrationOperationInfoTests
 
         Assert.Equal("Old", info.Name);
         Assert.Equal("New", info.NewName);
+    }
+
+    [Fact]
+    public void Describe_DropColumnWithSchema_JoinsSchemaTableAndName()
+    {
+        var info = MigrationOperationInfo.From(new DropColumnOperation { Schema = "dbo", Table = "Orders", Name = "LegacyStatus" });
+
+        Assert.Equal("DropColumn dbo.Orders.LegacyStatus", info.Describe());
     }
 
     [Fact]
@@ -160,6 +238,14 @@ public class MigrationOperationInfoTests
         var info = MigrationOperationInfo.From(new DropTableOperation { Schema = "dbo", Name = "Audit" });
 
         Assert.Equal("DropTable dbo.Audit", info.Describe());
+    }
+
+    [Fact]
+    public void Describe_TableKind_NoSchema_ReturnsKindAndName()
+    {
+        var info = MigrationOperationInfo.From(new DropTableOperation { Name = "Customers" });
+
+        Assert.Equal("DropTable Customers", info.Describe());
     }
 
     [Fact]
