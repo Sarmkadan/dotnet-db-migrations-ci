@@ -29,10 +29,20 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
     /// </summary>
     /// <param name="options">Run configuration.</param>
     /// <param name="rules">Safety rules to apply. Rules listed in <see cref="MigrationSafetyOptions.SuppressedRules"/> are skipped.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> or <paramref name="rules"/> is <c>null</c>.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="rules"/> contains a <c>null</c> element, a rule whose <see cref="IMigrationSafetyRule.Id"/> is <c>null</c> or white-space,
+    /// or two rules whose ids are equal ignoring case.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="MigrationSafetyOptions.FailOn"/> is not a defined <see cref="MigrationRiskLevel"/> value.</exception>
     public MigrationDryRunner(MigrationSafetyOptions options, IEnumerable<IMigrationSafetyRule> rules)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
-        _rules = (rules ?? throw new ArgumentNullException(nameof(rules))).ToList();
+        ValidateFailOn(_options);
+
+        List<IMigrationSafetyRule> materialised = (rules ?? throw new ArgumentNullException(nameof(rules))).ToList();
+        ValidateRules(materialised);
+        _rules = materialised;
     }
 
     /// <summary>
@@ -42,6 +52,14 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
     /// <param name="rules">Safety rules to apply. Rules listed in <see cref="MigrationSafetyOptions.SuppressedRules"/> are skipped.</param>
     /// <param name="operationSource">Source of the pending migrations and their operations.</param>
     /// <param name="scriptGenerator">Generator for the SQL script of the configured range.</param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="options"/>, <paramref name="rules"/>, <paramref name="operationSource"/> or <paramref name="scriptGenerator"/> is <c>null</c>.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="rules"/> contains a <c>null</c> element, a rule whose <see cref="IMigrationSafetyRule.Id"/> is <c>null</c> or white-space,
+    /// or two rules whose ids are equal ignoring case.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="MigrationSafetyOptions.FailOn"/> is not a defined <see cref="MigrationRiskLevel"/> value.</exception>
     public MigrationDryRunner(
         MigrationSafetyOptions options,
         IEnumerable<IMigrationSafetyRule> rules,
@@ -137,6 +155,40 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
         }
 
         return result;
+    }
+
+    private static void ValidateFailOn(MigrationSafetyOptions options)
+    {
+        if (!Enum.IsDefined(options.FailOn))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.FailOn,
+                "FailOn must be a defined MigrationRiskLevel value.");
+        }
+    }
+
+    private static void ValidateRules(List<IMigrationSafetyRule> rules)
+    {
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (IMigrationSafetyRule rule in rules)
+        {
+            if (rule is null)
+            {
+                throw new ArgumentException("Rules must not contain null.", nameof(rules));
+            }
+
+            if (string.IsNullOrWhiteSpace(rule.Id))
+            {
+                throw new ArgumentException($"Rule {rule.GetType().Name} has an empty Id.", nameof(rules));
+            }
+
+            if (!seenIds.Add(rule.Id))
+            {
+                throw new ArgumentException($"Duplicate rule id '{rule.Id}'.", nameof(rules));
+            }
+        }
     }
 
     private static void EnsureParentDirectory(string path)
