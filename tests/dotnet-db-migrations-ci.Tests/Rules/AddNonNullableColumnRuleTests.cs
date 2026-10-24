@@ -1,0 +1,128 @@
+using DotnetDbMigrationsCi;
+using DotnetDbMigrationsCi.Rules;
+
+namespace DotnetDbMigrationsCi.Tests.Rules;
+
+public class AddNonNullableColumnRuleTests
+{
+    private sealed class AddColumnOperation
+    {
+        public string Table { get; set; } = "";
+        public string Name { get; set; } = "";
+        public bool IsNullable { get; set; }
+        public object? DefaultValue { get; set; }
+        public string? DefaultValueSql { get; set; }
+    }
+
+    private sealed class AddColumnWithoutNullabilityOperation
+    {
+        public string Table { get; set; } = "";
+        public string Name { get; set; } = "";
+    }
+
+    private sealed class DropColumnOperation
+    {
+        public string Table { get; set; } = "";
+        public string Name { get; set; } = "";
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(0, null)]
+    [InlineData(null, "GETUTCDATE()")]
+    public void Evaluate_NonNullableAddColumn_ReturnsOneFinding(object? defaultValue, string? defaultValueSql)
+    {
+        var rule = new AddNonNullableColumnRule();
+        var operation = new AddColumnOperation
+        {
+            Table = "Orders",
+            Name = "Priority",
+            IsNullable = false,
+            DefaultValue = defaultValue,
+            DefaultValueSql = defaultValueSql,
+        };
+
+        var findings = rule.Evaluate("20261024_AddPriority", operation).ToList();
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("AddNonNullableColumn", finding.RuleId);
+        Assert.Equal("20261024_AddPriority", finding.Migration);
+        Assert.Equal("AddColumn Orders.Priority", finding.Operation);
+    }
+
+    [Fact]
+    public void Evaluate_NonNullableAddColumnWithoutDefault_IsDangerous()
+    {
+        var rule = new AddNonNullableColumnRule();
+
+        var finding = Assert.Single(rule.Evaluate("20261024_AddPriority", new AddColumnOperation { Table = "Orders", Name = "Priority" }));
+
+        Assert.Equal(MigrationRiskLevel.Dangerous, finding.Level);
+        Assert.Contains("default", finding.Message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData("pending")]
+    public void Evaluate_NonNullableAddColumnWithDefaultValue_IsWarning(object defaultValue)
+    {
+        var rule = new AddNonNullableColumnRule();
+
+        var finding = Assert.Single(rule.Evaluate("20261024_AddPriority", new AddColumnOperation
+        {
+            Table = "Orders",
+            Name = "Priority",
+            IsNullable = false,
+            DefaultValue = defaultValue,
+        }));
+
+        Assert.Equal(MigrationRiskLevel.Warning, finding.Level);
+        Assert.Contains("off-peak", finding.Message);
+    }
+
+    [Fact]
+    public void Evaluate_NonNullableAddColumnWithDefaultSql_IsWarning()
+    {
+        var rule = new AddNonNullableColumnRule();
+
+        var finding = Assert.Single(rule.Evaluate("20261024_AddCreatedAt", new AddColumnOperation
+        {
+            Table = "Orders",
+            Name = "CreatedAt",
+            IsNullable = false,
+            DefaultValueSql = "GETUTCDATE()",
+        }));
+
+        Assert.Equal(MigrationRiskLevel.Warning, finding.Level);
+    }
+
+    [Fact]
+    public void Evaluate_NullableAddColumn_ReturnsNoFindings()
+    {
+        var rule = new AddNonNullableColumnRule();
+
+        var findings = rule.Evaluate("20261024_AddNote", new AddColumnOperation { Table = "Orders", Name = "Note", IsNullable = true });
+
+        Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void Evaluate_AddColumnWithoutNullabilityProperty_ReturnsNoFindings()
+    {
+        var rule = new AddNonNullableColumnRule();
+
+        var findings = rule.Evaluate("20261024_AddNote", new AddColumnWithoutNullabilityOperation { Table = "Orders", Name = "Note" });
+
+        Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void Evaluate_UnrelatedOperation_ReturnsNoFindings()
+    {
+        var rule = new AddNonNullableColumnRule();
+
+        var findings = rule.Evaluate("20261024_DropLegacyStatus", new DropColumnOperation { Table = "Orders", Name = "LegacyStatus" });
+
+        Assert.Empty(findings);
+    }
+}
