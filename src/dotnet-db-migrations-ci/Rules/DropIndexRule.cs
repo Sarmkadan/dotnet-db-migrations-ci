@@ -19,7 +19,15 @@ public sealed class DropIndexRule : IMigrationSafetyRule
     public string Id => RuleId;
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentNullException"><paramref name="migrationId"/> or <paramref name="operation"/> is <c>null</c>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="migrationId"/> is empty or consists only of white-space characters.</exception>
     public IEnumerable<MigrationFinding> Evaluate(string migrationId, object operation)
+    {
+        RuleGuard.Validate(migrationId, operation);
+        return EvaluateCore(migrationId, operation);
+    }
+
+    private IEnumerable<MigrationFinding> EvaluateCore(string migrationId, object operation)
     {
         MigrationOperationInfo info = MigrationOperationInfo.From(operation);
         switch (info.Kind)

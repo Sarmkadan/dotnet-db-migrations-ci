@@ -19,6 +19,8 @@ public interface IMigrationSafetyRule
     /// The EF Core <c>MigrationOperation</c>, passed as <see cref="object"/> to avoid a hard
     /// dependency on a specific EF Core version in the core abstraction.
     /// </param>
-    /// <returns>Zero or more findings.</returns>
+    /// <returns>Zero or more findings. Arguments are validated when this method is called, not when the result is enumerated.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="migrationId"/> or <paramref name="operation"/> is <c>null</c>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="migrationId"/> is empty or consists only of white-space characters.</exception>
     IEnumerable<MigrationFinding> Evaluate(string migrationId, object operation);
 }
