@@ -7,11 +7,21 @@ public class AddNonNullableColumnRuleTests
 {
     private sealed class AddColumnOperation
     {
+        public string? Schema { get; set; }
         public string Table { get; set; } = "";
         public string Name { get; set; } = "";
         public bool IsNullable { get; set; }
         public object? DefaultValue { get; set; }
         public string? DefaultValueSql { get; set; }
+        public string? ColumnType { get; set; }
+    }
+
+    private sealed class AlterColumnOperation
+    {
+        public string? Schema { get; set; }
+        public string Table { get; set; } = "";
+        public string Name { get; set; } = "";
+        public bool IsNullable { get; set; }
     }
 
     private sealed class AddColumnWithoutNullabilityOperation
@@ -64,6 +74,7 @@ public class AddNonNullableColumnRuleTests
     [Theory]
     [InlineData(0)]
     [InlineData("pending")]
+    [InlineData("")]
     public void Evaluate_NonNullableAddColumnWithDefaultValue_IsWarning(object defaultValue)
     {
         var rule = new AddNonNullableColumnRule();
@@ -102,6 +113,54 @@ public class AddNonNullableColumnRuleTests
         var rule = new AddNonNullableColumnRule();
 
         var findings = rule.Evaluate("20261024_AddNote", new AddColumnOperation { Table = "Orders", Name = "Note", IsNullable = true });
+
+        Assert.Empty(findings);
+    }
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(null, "GETUTCDATE()")]
+    public void Evaluate_NullableAddColumnWithDefault_ReturnsNoFindings(object? defaultValue, string? defaultValueSql)
+    {
+        var rule = new AddNonNullableColumnRule();
+
+        var findings = rule.Evaluate("20261024_AddNote", new AddColumnOperation
+        {
+            Table = "Orders",
+            Name = "Note",
+            IsNullable = true,
+            DefaultValue = defaultValue,
+            DefaultValueSql = defaultValueSql,
+        });
+
+        Assert.Empty(findings);
+    }
+
+    [Theory]
+    [InlineData(null, "AddColumn Orders.CreatedAt")]
+    [InlineData("dbo", "AddColumn dbo.Orders.CreatedAt")]
+    public void Evaluate_NonNullableAddColumn_OperationIncludesSchemaWhenPresent(string? schema, string expectedOperation)
+    {
+        var rule = new AddNonNullableColumnRule();
+
+        var finding = Assert.Single(rule.Evaluate("20261024_AddCreatedAt", new AddColumnOperation
+        {
+            Schema = schema,
+            Table = "Orders",
+            Name = "CreatedAt",
+            IsNullable = false,
+            ColumnType = "datetime2",
+        }));
+
+        Assert.Equal(expectedOperation, finding.Operation);
+    }
+
+    [Fact]
+    public void Evaluate_NonNullableAlterColumn_ReturnsNoFindings()
+    {
+        var rule = new AddNonNullableColumnRule();
+
+        var findings = rule.Evaluate("20261024_AlterNote", new AlterColumnOperation { Table = "Orders", Name = "Note", IsNullable = false });
 
         Assert.Empty(findings);
     }
