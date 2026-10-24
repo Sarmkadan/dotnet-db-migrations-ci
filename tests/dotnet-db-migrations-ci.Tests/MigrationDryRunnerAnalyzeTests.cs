@@ -14,93 +14,125 @@ public class MigrationDryRunnerAnalyzeTests
     }
 
     [Fact]
-    public async Task AnalyzeAsync_EmptySource_ReturnsEmptyList()
+    public async Task AnalyzeAsync_EmptySource_ReturnsEmptyFindingsAndNeverCallsRules()
     {
-        var runner = CreateRunner(new MigrationSafetyOptions(), Array.Empty<PendingMigration>(), new RecordingRule("Any", MigrationRiskLevel.Dangerous));
+        var rule = new RecordingRule("Any", MigrationRiskLevel.Dangerous);
+        var runner = CreateRunner(new MigrationSafetyOptions(), Array.Empty<PendingMigration>(), rule);
 
         var findings = await runner.AnalyzeAsync();
 
         Assert.Empty(findings);
+        Assert.Empty(rule.Calls);
     }
 
     [Fact]
-    public async Task AnalyzeAsync_SuppressedRule_IsNotInvoked()
+    public async Task AnalyzeAsync_SuppressedRule_IsNeverInvoked_CaseInsensitively()
     {
         var suppressed = new RecordingRule("DropColumn", MigrationRiskLevel.Dangerous);
         var active = new RecordingRule("Rename", MigrationRiskLevel.Warning);
         var options = new MigrationSafetyOptions();
         options.SuppressedRules.Add("dropcolumn");
-        var runner = CreateRunner(options, OneMigration("001_Init"), suppressed, active);
+        var runner = CreateRunner(options, OneMigration("001_Init", "AddTable Users"), suppressed, active);
 
         var findings = await runner.AnalyzeAsync();
 
         Assert.Empty(suppressed.Calls);
-        Assert.Equal(new[] { "001_Init" }, active.Calls);
         Assert.Equal(new[] { "Rename" }, findings.Select(f => f.RuleId));
     }
 
     [Fact]
-    public async Task AnalyzeAsync_SortsBySeverityThenMigrationThenRule()
+    public async Task AnalyzeAsync_NonSuppressedRules_ReceiveEveryOperationOfEveryMigrationExactlyOnce_InMigrationOrder()
     {
-        var safe = new RecordingRule("SafeRule", MigrationRiskLevel.Safe);
-        var warning = new RecordingRule("WarnRule", MigrationRiskLevel.Warning);
-        var dangerous = new RecordingRule("DangerRule", MigrationRiskLevel.Dangerous);
+        var first = new RecordingRule("First", MigrationRiskLevel.Safe);
+        var second = new RecordingRule("Second", MigrationRiskLevel.Safe);
         var migrations = new[]
         {
-            new PendingMigration("002_Second", new object[] { new object() }),
-            new PendingMigration("001_First", new object[] { new object() }),
+            new PendingMigration("001_Init", new object[] { "AddTable Users", "AddColumn Users.Name" }),
+            new PendingMigration("002_Orders", new object[] { "AddTable Orders" }),
         };
-        var runner = CreateRunner(new MigrationSafetyOptions(), migrations, safe, warning, dangerous);
+        var runner = CreateRunner(new MigrationSafetyOptions(), migrations, first, second);
+
+        await runner.AnalyzeAsync();
+
+        var expected = new[]
+        {
+            ("001_Init", (object)"AddTable Users"),
+            ("001_Init", (object)"AddColumn Users.Name"),
+            ("002_Orders", (object)"AddTable Orders"),
+        };
+        Assert.Equal(expected, first.Calls);
+        Assert.Equal(expected, second.Calls);
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_FindingsFromSafeDangerousWarning_AreOrderedBySeverityDescending()
+    {
+        var safe = new RecordingRule("SafeRule", MigrationRiskLevel.Safe);
+        var dangerous = new RecordingRule("DangerRule", MigrationRiskLevel.Dangerous);
+        var warning = new RecordingRule("WarnRule", MigrationRiskLevel.Warning);
+        var runner = CreateRunner(new MigrationSafetyOptions(), OneMigration("001_Init", "op"), safe, dangerous, warning);
 
         var findings = await runner.AnalyzeAsync();
 
         Assert.Equal(
-            new[]
-            {
-                (MigrationRiskLevel.Dangerous, "001_First", "DangerRule"),
-                (MigrationRiskLevel.Dangerous, "002_Second", "DangerRule"),
-                (MigrationRiskLevel.Warning, "001_First", "WarnRule"),
-                (MigrationRiskLevel.Warning, "002_Second", "WarnRule"),
-                (MigrationRiskLevel.Safe, "001_First", "SafeRule"),
-                (MigrationRiskLevel.Safe, "002_Second", "SafeRule"),
-            },
-            findings.Select(f => (f.Level, f.Migration, f.RuleId)));
+            new[] { MigrationRiskLevel.Dangerous, MigrationRiskLevel.Warning, MigrationRiskLevel.Safe },
+            findings.Select(f => f.Level));
     }
 
     [Fact]
-    public async Task AnalyzeAsync_EvaluatesEveryRuleForEveryOperation()
+    public async Task AnalyzeAsync_SameSeverity_IsSortedByMigrationOrdinally()
     {
-        var rule = new RecordingRule("Any", MigrationRiskLevel.Safe);
-        var first = new object();
-        var second = new object();
+        var rule = new RecordingRule("DangerRule", MigrationRiskLevel.Dangerous);
         var migrations = new[]
         {
-            new PendingMigration("001_Init", new[] { first, second }),
-            new PendingMigration("002_Users", new[] { first }),
+            new PendingMigration("B", new object[] { "op" }),
+            new PendingMigration("A", new object[] { "op" }),
         };
         var runner = CreateRunner(new MigrationSafetyOptions(), migrations, rule);
 
-        await runner.AnalyzeAsync();
+        var findings = await runner.AnalyzeAsync();
 
-        Assert.Equal(new[] { "001_Init", "001_Init", "002_Users" }, rule.Calls);
+        Assert.Equal(new[] { "A", "B" }, findings.Select(f => f.Migration));
     }
 
     [Fact]
-    public async Task AnalyzeAsync_RespectsFromAndToRange()
+    public async Task AnalyzeAsync_WithFromAndTo_OnlyEvaluatesMigrationsInRange()
     {
         var rule = new RecordingRule("Any", MigrationRiskLevel.Safe);
         var migrations = new[]
         {
-            new PendingMigration("001_Init", new object[] { new object() }),
-            new PendingMigration("002_Users", new object[] { new object() }),
-            new PendingMigration("003_Orders", new object[] { new object() }),
+            new PendingMigration("M1", new object[] { "op1" }),
+            new PendingMigration("M2", new object[] { "op2" }),
+            new PendingMigration("M3", new object[] { "op3" }),
         };
-        var options = new MigrationSafetyOptions { FromMigration = "001_Init", ToMigration = "002_Users" };
+        var options = new MigrationSafetyOptions { FromMigration = "M1", ToMigration = "M2" };
         var runner = CreateRunner(options, migrations, rule);
 
         await runner.AnalyzeAsync();
 
-        Assert.Equal(new[] { "002_Users" }, rule.Calls);
+        Assert.Equal(new[] { ("M2", (object)"op2") }, rule.Calls);
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_RuleThatThrows_PropagatesException()
+    {
+        var thrower = new ThrowingRule("Boom");
+        var runner = CreateRunner(new MigrationSafetyOptions(), OneMigration("001_Init", "op"), thrower);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => runner.AnalyzeAsync());
+        Assert.Equal("rule failed", ex.Message);
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_AlreadyCancelled_ThrowsOperationCanceledException()
+    {
+        var rule = new RecordingRule("Any", MigrationRiskLevel.Safe);
+        var runner = CreateRunner(new MigrationSafetyOptions(), OneMigration("001_Init", "op"), rule);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.AnalyzeAsync(cts.Token));
+        Assert.Empty(rule.Calls);
     }
 
     private static MigrationDryRunner CreateRunner(
@@ -112,32 +144,56 @@ public class MigrationDryRunnerAnalyzeTests
         return new MigrationDryRunner(options, rules, source, source);
     }
 
-    private static PendingMigration[] OneMigration(string id)
+    private static PendingMigration[] OneMigration(string id, object operation)
     {
-        return new[] { new PendingMigration(id, new object[] { new object() }) };
+        return new[] { new PendingMigration(id, new[] { operation }) };
     }
 
     /// <summary>
-    /// Records the migration id of every <see cref="Evaluate"/> call and returns one finding per call at a configured level.
+    /// Records every <see cref="Evaluate"/> call as a <c>(migrationId, operation)</c> pair and returns one finding
+    /// per call at a configured level. An optional predicate limits which operations produce a finding.
     /// </summary>
     private sealed class RecordingRule : IMigrationSafetyRule
     {
         private readonly MigrationRiskLevel _level;
+        private readonly Func<object, bool>? _predicate;
 
-        public RecordingRule(string id, MigrationRiskLevel level)
+        public RecordingRule(string id, MigrationRiskLevel level, Func<object, bool>? predicate = null)
         {
             Id = id;
             _level = level;
+            _predicate = predicate;
         }
 
         public string Id { get; }
 
-        public List<string> Calls { get; } = new();
+        public List<(string MigrationId, object Operation)> Calls { get; } = new();
 
         public IEnumerable<MigrationFinding> Evaluate(string migrationId, object operation)
         {
-            Calls.Add(migrationId);
-            yield return new MigrationFinding(Id, _level, migrationId, Id, $"{Id} in {migrationId}");
+            Calls.Add((migrationId, operation));
+
+            if (_predicate is not null && !_predicate(operation))
+            {
+                return Array.Empty<MigrationFinding>();
+            }
+
+            return new[] { new MigrationFinding(Id, _level, migrationId, operation.ToString()!, $"{Id} in {migrationId}") };
+        }
+    }
+
+    private sealed class ThrowingRule : IMigrationSafetyRule
+    {
+        public ThrowingRule(string id)
+        {
+            Id = id;
+        }
+
+        public string Id { get; }
+
+        public IEnumerable<MigrationFinding> Evaluate(string migrationId, object operation)
+        {
+            throw new InvalidOperationException("rule failed");
         }
     }
 }
