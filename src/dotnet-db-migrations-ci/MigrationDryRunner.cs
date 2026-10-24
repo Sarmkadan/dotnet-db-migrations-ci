@@ -47,9 +47,44 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<MigrationFinding>> AnalyzeAsync(CancellationToken cancellationToken = default)
+    /// <exception cref="InvalidOperationException">
+    /// The runner was created with the 2-argument constructor and therefore has no <see cref="IMigrationOperationSource"/>.
+    /// </exception>
+    public async Task<IReadOnlyList<MigrationFinding>> AnalyzeAsync(CancellationToken cancellationToken = default)
     {
-        throw new NotImplementedException();
+        if (_operationSource is null)
+        {
+            throw new InvalidOperationException(
+                "AnalyzeAsync requires an IMigrationOperationSource. Create the runner with the 4-argument constructor that takes an operation source and a script generator.");
+        }
+
+        IReadOnlyList<PendingMigration> migrations = await _operationSource
+            .GetPendingAsync(_options.FromMigration, _options.ToMigration, cancellationToken)
+            .ConfigureAwait(false);
+
+        List<IMigrationSafetyRule> effectiveRules = _rules
+            .Where(rule => !_options.SuppressedRules.Contains(rule.Id))
+            .ToList();
+
+        var findings = new List<MigrationFinding>();
+        foreach (PendingMigration migration in migrations)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            foreach (object operation in migration.Operations)
+            {
+                foreach (IMigrationSafetyRule rule in effectiveRules)
+                {
+                    findings.AddRange(rule.Evaluate(migration.Id, operation));
+                }
+            }
+        }
+
+        return findings
+            .OrderByDescending(finding => finding.Level)
+            .ThenBy(finding => finding.Migration, StringComparer.Ordinal)
+            .ThenBy(finding => finding.RuleId, StringComparer.Ordinal)
+            .ToList();
     }
 
     /// <inheritdoc />
