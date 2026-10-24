@@ -30,7 +30,7 @@ var options = new MigrationSafetyOptions
 };
 options.SuppressedRules.Add("DropIndex");
 
-IMigrationDryRunner runner = new MigrationDryRunner(options, rules: DefaultRules());
+IMigrationDryRunner runner = new MigrationDryRunner(options, rules: DefaultRules.All());
 
 MigrationDryRunResult result = await runner.RunAsync();
 
