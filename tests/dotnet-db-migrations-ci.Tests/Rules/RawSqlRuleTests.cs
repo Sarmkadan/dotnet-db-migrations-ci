@@ -10,6 +10,82 @@ public class RawSqlRuleTests
         public string? Sql { get; set; }
     }
 
+    private sealed class AddColumnOperation
+    {
+        public string? Schema { get; set; }
+        public string? Table { get; set; }
+        public string? Name { get; set; }
+    }
+
+    [Theory]
+    [InlineData("DROP TABLE Orders", MigrationRiskLevel.Dangerous)]
+    [InlineData("drop table [dbo].[Orders]", MigrationRiskLevel.Dangerous)]
+    [InlineData("ALTER TABLE Orders DROP COLUMN Legacy", MigrationRiskLevel.Dangerous)]
+    [InlineData("TRUNCATE TABLE Logs", MigrationRiskLevel.Dangerous)]
+    [InlineData("DELETE FROM Orders", MigrationRiskLevel.Dangerous)]
+    [InlineData("DELETE FROM Orders WHERE Status = 9", MigrationRiskLevel.Warning)]
+    [InlineData("UPDATE Orders SET Status = 1", MigrationRiskLevel.Dangerous)]
+    [InlineData("UPDATE Orders SET Status = 1 WHERE Id = 5", MigrationRiskLevel.Warning)]
+    [InlineData("UPDATE A SET X=1 WHERE Id=1;\nDELETE FROM B", MigrationRiskLevel.Dangerous)]
+    [InlineData("-- DROP TABLE Orders\nSELECT 1", MigrationRiskLevel.Warning)]
+    [InlineData("/* DELETE FROM Orders */ SELECT 1", MigrationRiskLevel.Warning)]
+    [InlineData("CREATE INDEX IX ON Orders(Id)", MigrationRiskLevel.Warning)]
+    [InlineData("UPDATE Orders SET Status = 1\nGO\nSELECT 1", MigrationRiskLevel.Dangerous)]
+    [InlineData("", MigrationRiskLevel.Safe)]
+    [InlineData("   ", MigrationRiskLevel.Safe)]
+    [InlineData(null, MigrationRiskLevel.Safe)]
+    public void Evaluate_SqlText_ReturnsExpectedLevelWithSingleFinding(string? sql, MigrationRiskLevel expected)
+    {
+        var rule = new RawSqlRule();
+
+        var finding = Assert.Single(rule.Evaluate("20261024_Matrix", new SqlOperation { Sql = sql }));
+
+        Assert.Equal("RawSql", finding.RuleId);
+        Assert.Equal(expected, finding.Level);
+        Assert.Equal("20261024_Matrix", finding.Migration);
+    }
+
+    [Theory]
+    [InlineData("DROP TABLE Orders", "DROP TABLE")]
+    [InlineData("drop table [dbo].[Orders]", "DROP TABLE")]
+    [InlineData("ALTER TABLE Orders DROP COLUMN Legacy", "DROP COLUMN")]
+    [InlineData("TRUNCATE TABLE Logs", "TRUNCATE TABLE")]
+    [InlineData("DELETE FROM Orders", "DELETE FROM")]
+    [InlineData("UPDATE Orders SET Status = 1", "UPDATE ... SET")]
+    [InlineData("UPDATE A SET X=1 WHERE Id=1;\nDELETE FROM B", "DELETE FROM")]
+    public void Evaluate_DangerousSql_MessageNamesMatchedKeyword(string sql, string keyword)
+    {
+        var rule = new RawSqlRule();
+
+        var finding = Assert.Single(rule.Evaluate("20261024_Keyword", new SqlOperation { Sql = sql }));
+
+        Assert.Equal(MigrationRiskLevel.Dangerous, finding.Level);
+        Assert.Contains(keyword, finding.Message);
+    }
+
+    [Fact]
+    public void Evaluate_LongStatement500Chars_OperationIsBoundedAndStartsWithSql()
+    {
+        var rule = new RawSqlRule();
+        string sql = "SELECT " + new string('x', 493);
+        Assert.Equal(500, sql.Length);
+
+        var finding = Assert.Single(rule.Evaluate("20261024_VeryLong", new SqlOperation { Sql = sql }));
+
+        Assert.StartsWith("Sql ", finding.Operation);
+        Assert.True(finding.Operation.Length <= 70, $"Operation was {finding.Operation.Length} chars.");
+    }
+
+    [Fact]
+    public void Evaluate_NonSqlOperation_ReturnsNoFindings()
+    {
+        var rule = new RawSqlRule();
+
+        var findings = rule.Evaluate("20261024_AddNote", new AddColumnOperation { Table = "Orders", Name = "Note" });
+
+        Assert.Empty(findings);
+    }
+
     [Fact]
     public void Evaluate_DeleteWithoutWhere_ReturnsDangerous()
     {
