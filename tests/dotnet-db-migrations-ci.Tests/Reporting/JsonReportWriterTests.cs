@@ -118,6 +118,51 @@ public class JsonReportWriterTests
     }
 
     [Fact]
+    public async Task WriteAsync_CyrillicMigrationId_IsWrittenVerbatim()
+    {
+        var findings = new[]
+        {
+            new MigrationFinding("AddColumn", MigrationRiskLevel.Safe, "20260101_AddСтатус", "AddColumn Orders.Status", "Safe operation."),
+        };
+        var writer = new JsonReportWriter();
+        using var sw = new StringWriter();
+
+        await writer.WriteAsync(MakeResult(blocked: false, findings: findings), sw);
+
+        string raw = sw.ToString();
+        Assert.Contains("AddСтатус", raw);
+        using var doc = JsonDocument.Parse(raw);
+        Assert.Equal("20260101_AddСтатус", doc.RootElement.GetProperty("findings")[0].GetProperty("migration").GetString());
+    }
+
+    [Fact]
+    public async Task WriteAsync_SqlWithAngleBracketsAndQuotes_IsReadable()
+    {
+        var writer = new JsonReportWriter();
+        using var sw = new StringWriter();
+
+        await writer.WriteAsync(MakeResult(blocked: false, sql: "SELECT 1 WHERE a <> 'x';"), sw);
+
+        string raw = sw.ToString();
+        Assert.Contains("a <> 'x'", raw);
+        using var doc = JsonDocument.Parse(raw);
+        Assert.Equal("SELECT 1 WHERE a <> 'x';", doc.RootElement.GetProperty("sql").GetString());
+    }
+
+    [Fact]
+    public async Task WriteAsync_SqlWithQuoteAndControlChars_RoundTrips()
+    {
+        const string sql = "a\"b\u0001c\n";
+        var writer = new JsonReportWriter();
+        using var sw = new StringWriter();
+
+        await writer.WriteAsync(MakeResult(blocked: false, sql: sql), sw);
+
+        using var doc = JsonDocument.Parse(sw.ToString());
+        Assert.Equal(sql, doc.RootElement.GetProperty("sql").GetString());
+    }
+
+    [Fact]
     public async Task WriteAsync_NullResult_Throws()
     {
         var writer = new JsonReportWriter();

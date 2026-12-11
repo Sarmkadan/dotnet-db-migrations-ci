@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -13,10 +14,15 @@ namespace DotnetDbMigrationsCi.Reporting;
 /// </remarks>
 public sealed class JsonReportWriter : IMigrationReportWriter
 {
+    // The default encoder escapes non-ASCII and HTML-sensitive characters (<, >, &, ', +), which makes
+    // migration names and SQL unreadable in the artifact. The relaxed encoder keeps them verbatim while
+    // still escaping quotes, backslashes and control characters, so the output stays valid JSON. This is
+    // safe because the report is a file artifact and is never embedded into HTML.
     private static readonly JsonSerializerOptions ReportOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         Converters = { new JsonStringEnumConverter() },
     };
 
