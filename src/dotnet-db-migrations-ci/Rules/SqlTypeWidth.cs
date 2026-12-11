@@ -51,7 +51,8 @@ internal static class SqlTypeWidth
             (int Precision, int Scale)? oldDecimal = ParseDecimal(before);
             (int Precision, int Scale)? newDecimal = ParseDecimal(after);
             return oldDecimal is { } oldValue && newDecimal is { } newValue
-                && (newValue.Precision < oldValue.Precision || newValue.Scale < oldValue.Scale);
+                && (newValue.Scale < oldValue.Scale
+                    || newValue.Precision - newValue.Scale < oldValue.Precision - oldValue.Scale);
         }
 
         return false;
@@ -97,9 +98,25 @@ internal static class SqlTypeWidth
 
     private static (int Precision, int Scale)? ParseDecimal(ParsedType type)
     {
-        if (type.Args.Length != 2
-            || !int.TryParse(type.Args[0], out int precision)
-            || !int.TryParse(type.Args[1], out int scale))
+        if (type.Args.Length > 2)
+        {
+            return null;
+        }
+
+        // SQL Server defaults: bare decimal is decimal(18,0), and decimal(p) is decimal(p,0).
+        int precision = 18;
+        int scale = 0;
+        if (type.Args.Length >= 1 && !int.TryParse(type.Args[0], out precision))
+        {
+            return null;
+        }
+
+        if (type.Args.Length == 2 && !int.TryParse(type.Args[1], out scale))
+        {
+            return null;
+        }
+
+        if (precision <= 0 || scale < 0 || scale > precision)
         {
             return null;
         }

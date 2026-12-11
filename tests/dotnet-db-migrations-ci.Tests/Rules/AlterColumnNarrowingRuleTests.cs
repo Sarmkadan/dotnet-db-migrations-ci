@@ -52,6 +52,7 @@ public class AlterColumnNarrowingRuleTests
     [InlineData("int", "smallint")]
     [InlineData("decimal(18,4)", "decimal(18,2)")]
     [InlineData("decimal(18,4)", "decimal(10,4)")]
+    [InlineData("decimal(18,2)", "decimal(18,4)")]
     public void Evaluate_NarrowingTypeChange_IsDangerous(string oldType, string newType)
     {
         var rule = new AlterColumnNarrowingRule();
@@ -69,7 +70,7 @@ public class AlterColumnNarrowingRuleTests
     [Theory]
     [InlineData("nvarchar(50)", "nvarchar(max)")]
     [InlineData("int", "bigint")]
-    [InlineData("decimal(18,2)", "decimal(18,4)")]
+    [InlineData("decimal(18,2)", "decimal(20,4)")]
     [InlineData("geography", "geometry")]
     [InlineData("varchar(100)", "nvarchar(10)")]
     public void Evaluate_WideningOrUnjudgedTypeChange_ReturnsNoFindings(string oldType, string newType)
@@ -135,6 +136,13 @@ public class AlterColumnNarrowingRuleTests
     [InlineData("decimal(18,4)", "decimal(18,2)", true)]
     [InlineData("decimal(10,2)", "decimal(18,2)", false)]
     [InlineData("numeric(18,2)", "decimal(18,2)", false)]
+    [InlineData("decimal(10,2)", "decimal(10,4)", true)]
+    [InlineData("decimal(10,2)", "decimal(12,4)", false)]
+    [InlineData("decimal(18)", "decimal(10)", true)]
+    [InlineData("decimal", "decimal(10,2)", true)]
+    [InlineData("decimal(10,2)", "decimal", true)]
+    [InlineData("numeric(5,2)", "decimal(6,2)", false)]
+    [InlineData("decimal(5,6)", "decimal(4,2)", false /* invalid old type, unjudged */)]
     [InlineData(null, "int", false)]
     [InlineData("int", null, false)]
     [InlineData("geography", "int", false)]
