@@ -119,8 +119,40 @@ public class MigrationDryRunnerAnalyzeTests
         var thrower = new ThrowingRule("Boom");
         var runner = CreateRunner(new MigrationSafetyOptions(), OneMigration("001_Init", "op"), thrower);
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => runner.AnalyzeAsync());
-        Assert.Equal("rule failed", ex.Message);
+        var ex = await Assert.ThrowsAsync<MigrationRuleException>(() => runner.AnalyzeAsync());
+
+        Assert.Equal("Boom", ex.RuleId);
+        Assert.Equal("001_Init", ex.MigrationId);
+        Assert.Equal("String", ex.OperationKind);
+        var inner = Assert.IsType<InvalidOperationException>(ex.InnerException);
+        Assert.Equal("rule failed", inner.Message);
+        Assert.Equal(
+            "Rule 'Boom' failed on migration '001_Init', operation 'String': rule failed",
+            ex.Message);
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_RuleThrowsOperationCanceled_IsNotWrapped()
+    {
+        var rule = new CancelingRule("Cancel");
+        var runner = CreateRunner(new MigrationSafetyOptions(), OneMigration("001_Init", "op"), rule);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => runner.AnalyzeAsync());
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_LazyRuleThrowsDuringEnumeration_IsWrapped()
+    {
+        var rule = new LazyThrowingRule("Lazy");
+        var runner = CreateRunner(new MigrationSafetyOptions(), OneMigration("001_Init", "op"), rule);
+
+        var ex = await Assert.ThrowsAsync<MigrationRuleException>(() => runner.AnalyzeAsync());
+
+        Assert.Equal("Lazy", ex.RuleId);
+        Assert.Equal("001_Init", ex.MigrationId);
+        Assert.Equal("String", ex.OperationKind);
+        var inner = Assert.IsType<InvalidOperationException>(ex.InnerException);
+        Assert.Equal("lazy rule failed", inner.Message);
     }
 
     [Fact]
@@ -194,6 +226,37 @@ public class MigrationDryRunnerAnalyzeTests
         public IEnumerable<MigrationFinding> Evaluate(string migrationId, object operation)
         {
             throw new InvalidOperationException("rule failed");
+        }
+    }
+
+    private sealed class CancelingRule : IMigrationSafetyRule
+    {
+        public CancelingRule(string id)
+        {
+            Id = id;
+        }
+
+        public string Id { get; }
+
+        public IEnumerable<MigrationFinding> Evaluate(string migrationId, object operation)
+        {
+            throw new OperationCanceledException();
+        }
+    }
+
+    private sealed class LazyThrowingRule : IMigrationSafetyRule
+    {
+        public LazyThrowingRule(string id)
+        {
+            Id = id;
+        }
+
+        public string Id { get; }
+
+        public IEnumerable<MigrationFinding> Evaluate(string migrationId, object operation)
+        {
+            yield return new MigrationFinding(Id, MigrationRiskLevel.Safe, migrationId, operation.ToString()!, "first");
+            throw new InvalidOperationException("lazy rule failed");
         }
     }
 }

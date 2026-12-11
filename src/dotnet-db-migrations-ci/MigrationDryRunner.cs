@@ -95,6 +95,10 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
     /// <exception cref="InvalidOperationException">
     /// The runner was created with the 2-argument constructor and therefore has no <see cref="IMigrationOperationSource"/>.
     /// </exception>
+    /// <exception cref="MigrationRuleException">
+    /// A rule threw while evaluating an operation. The original exception is <see cref="Exception.InnerException"/>.
+    /// <see cref="OperationCanceledException"/> is not wrapped.
+    /// </exception>
     public async Task<IReadOnlyList<MigrationFinding>> AnalyzeAsync(CancellationToken cancellationToken = default)
     {
         if (_operationSource is null)
@@ -120,7 +124,19 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
             {
                 foreach (IMigrationSafetyRule rule in effectiveRules)
                 {
-                    findings.AddRange(rule.Evaluate(migration.Id, operation));
+                    try
+                    {
+                        // Enumerate inside the try: rules may return lazy iterators that throw during AddRange.
+                        findings.AddRange(rule.Evaluate(migration.Id, operation));
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new MigrationRuleException(rule.Id, migration.Id, operation.GetType().Name, ex);
+                    }
                 }
             }
         }
