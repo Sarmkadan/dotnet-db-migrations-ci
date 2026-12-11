@@ -213,6 +213,63 @@ public class MigrationDryRunnerRunTests
         }
     }
 
+    [Fact]
+    public async Task RunAsync_OptionsMutatedAfterConstruction_UsesSnapshot()
+    {
+        var options = new MigrationSafetyOptions { FailOn = MigrationRiskLevel.Dangerous };
+        var runner = CreateRunner(options, new FixedLevelRule(MigrationRiskLevel.Warning));
+
+        options.FailOn = MigrationRiskLevel.Safe;
+        var result = await runner.RunAsync();
+
+        Assert.Single(result.Findings);
+        Assert.False(result.Blocked);
+    }
+
+    [Fact]
+    public async Task RunAsync_TokenIsForwardedToSourceAndGenerator()
+    {
+        var collaborator = new TokenRecordingCollaborator();
+        var runner = new MigrationDryRunner(
+            new MigrationSafetyOptions(),
+            new[] { new FixedLevelRule(MigrationRiskLevel.Safe) },
+            collaborator,
+            collaborator);
+        using var cts = new CancellationTokenSource();
+
+        await runner.RunAsync(cts.Token);
+
+        Assert.Equal(cts.Token, collaborator.SourceToken);
+        Assert.Equal(cts.Token, collaborator.GeneratorToken);
+    }
+
+    [Fact]
+    public async Task RunAsync_CancelledAfterScriptGeneration_ThrowsAndWritesNoFiles()
+    {
+        string tempRoot = CreateTempRoot();
+        try
+        {
+            string outDir = Path.Combine(tempRoot, "out");
+            var options = new MigrationSafetyOptions
+            {
+                OutputScriptPath = Path.Combine(outDir, "migration.sql"),
+                OutputReportPath = Path.Combine(outDir, "report.json"),
+            };
+            using var cts = new CancellationTokenSource();
+            var runner = CreateRunnerWithGenerator(options, new CancelingScriptGenerator(cts), new FixedLevelRule(MigrationRiskLevel.Safe));
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(cts.Token));
+
+            Assert.False(File.Exists(options.OutputScriptPath));
+            Assert.False(File.Exists(options.OutputReportPath));
+            Assert.False(Directory.Exists(outDir));
+        }
+        finally
+        {
+            DeleteTempRoot(tempRoot);
+        }
+    }
+
     private static MigrationDryRunner CreateRunner(MigrationSafetyOptions options, params IMigrationSafetyRule[] rules)
     {
         var source = CreateSource();
@@ -280,6 +337,48 @@ public class MigrationDryRunnerRunTests
         {
             IdempotentFlags.Add(idempotent);
             return Task.FromResult(Sql);
+        }
+    }
+
+    /// <summary>
+    /// Serves one migration and records the cancellation token each collaborator method received.
+    /// </summary>
+    private sealed class TokenRecordingCollaborator : IMigrationOperationSource, IMigrationScriptGenerator
+    {
+        public CancellationToken SourceToken { get; private set; }
+
+        public CancellationToken GeneratorToken { get; private set; }
+
+        public Task<IReadOnlyList<PendingMigration>> GetPendingAsync(string? fromMigration, string? toMigration, CancellationToken cancellationToken = default)
+        {
+            SourceToken = cancellationToken;
+            IReadOnlyList<PendingMigration> migrations = new[] { new PendingMigration("001_Init", new object[] { new object() }) };
+            return Task.FromResult(migrations);
+        }
+
+        public Task<string> GenerateAsync(string? fromMigration, string? toMigration, bool idempotent, CancellationToken cancellationToken = default)
+        {
+            GeneratorToken = cancellationToken;
+            return Task.FromResult(RecordingScriptGenerator.Sql);
+        }
+    }
+
+    /// <summary>
+    /// Cancels the given source after producing its script, so cancellation lands between generation and analysis.
+    /// </summary>
+    private sealed class CancelingScriptGenerator : IMigrationScriptGenerator
+    {
+        private readonly CancellationTokenSource _cts;
+
+        public CancelingScriptGenerator(CancellationTokenSource cts)
+        {
+            _cts = cts;
+        }
+
+        public Task<string> GenerateAsync(string? fromMigration, string? toMigration, bool idempotent, CancellationToken cancellationToken = default)
+        {
+            _cts.Cancel();
+            return Task.FromResult(RecordingScriptGenerator.Sql);
         }
     }
 }

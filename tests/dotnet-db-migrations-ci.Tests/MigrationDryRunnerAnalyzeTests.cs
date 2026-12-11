@@ -167,6 +167,20 @@ public class MigrationDryRunnerAnalyzeTests
         Assert.Empty(rule.Calls);
     }
 
+    [Fact]
+    public async Task AnalyzeAsync_SuppressedRuleAddedAfterConstruction_IsIgnored()
+    {
+        var rule = new RecordingRule("DropColumn", MigrationRiskLevel.Dangerous);
+        var options = new MigrationSafetyOptions();
+        var runner = CreateRunner(options, OneMigration("001_Init", "DropColumn Orders.Legacy"), rule);
+
+        options.SuppressedRules.Add("DropColumn");
+        var findings = await runner.AnalyzeAsync();
+
+        Assert.Single(rule.Calls);
+        Assert.Single(findings);
+    }
+
     private static MigrationDryRunner CreateRunner(
         MigrationSafetyOptions options,
         IEnumerable<PendingMigration> migrations,

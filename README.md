@@ -111,6 +111,8 @@ foreach (var f in result.Findings)
 return result.Blocked ? 1 : 0;
 ```
 
+The options are captured when the runner is created: the runner copies them, so changes made to `options` afterwards have no effect on it. Create a new runner to apply new settings.
+
 Typical CI step:
 
 ```yaml

@@ -27,7 +27,7 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
     /// <summary>
     /// Creates a runner without an operation source or script generator.
     /// </summary>
-    /// <param name="options">Run configuration.</param>
+    /// <param name="options">Run configuration. Copied when the runner is created; later changes to it have no effect.</param>
     /// <param name="rules">Safety rules to apply. Rules listed in <see cref="MigrationSafetyOptions.SuppressedRules"/> are skipped.</param>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> or <paramref name="rules"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException">
@@ -38,7 +38,7 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
     /// <exception cref="InvalidOperationException"><paramref name="options"/> has other problems; see <see cref="MigrationSafetyOptions.EnsureValid"/>.</exception>
     public MigrationDryRunner(MigrationSafetyOptions options, IEnumerable<IMigrationSafetyRule> rules)
     {
-        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _options = Snapshot(options ?? throw new ArgumentNullException(nameof(options)));
         ValidateFailOn(_options);
         _options.EnsureValid();
 
@@ -50,7 +50,7 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
     /// <summary>
     /// Creates a runner that reads pending operations from <paramref name="operationSource"/> and renders SQL with <paramref name="scriptGenerator"/>.
     /// </summary>
-    /// <param name="options">Run configuration.</param>
+    /// <param name="options">Run configuration. Copied when the runner is created; later changes to it have no effect.</param>
     /// <param name="rules">Safety rules to apply. Rules listed in <see cref="MigrationSafetyOptions.SuppressedRules"/> are skipped.</param>
     /// <param name="operationSource">Source of the pending migrations and their operations.</param>
     /// <param name="scriptGenerator">Generator for the SQL script of the configured range.</param>
@@ -174,6 +174,26 @@ public sealed class MigrationDryRunner : IMigrationDryRunner
         }
 
         return result;
+    }
+
+    private static MigrationSafetyOptions Snapshot(MigrationSafetyOptions options)
+    {
+        var copy = new MigrationSafetyOptions
+        {
+            FromMigration = options.FromMigration,
+            ToMigration = options.ToMigration,
+            Idempotent = options.Idempotent,
+            FailOn = options.FailOn,
+            OutputScriptPath = options.OutputScriptPath,
+            OutputReportPath = options.OutputReportPath,
+        };
+
+        foreach (string ruleId in options.SuppressedRules)
+        {
+            copy.SuppressedRules.Add(ruleId);
+        }
+
+        return copy;
     }
 
     private static void ValidateFailOn(MigrationSafetyOptions options)
