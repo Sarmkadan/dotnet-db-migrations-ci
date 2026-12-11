@@ -33,14 +33,21 @@ public sealed class AlterColumnNarrowingRule : IMigrationSafetyRule
         string? oldType = info.OldColumn.ColumnType;
         string? newType = info.ColumnType;
         bool narrowed = SqlTypeWidth.IsNarrowing(oldType, newType);
+        // EF often leaves ColumnType null and sets only facets, so compare them when the type text does not decide.
+        bool facetsNarrowed = !narrowed
+            && string.Equals(oldType, newType, StringComparison.OrdinalIgnoreCase)
+            && FacetsNarrow(info.OldColumn, info);
         bool becomesNotNull = info.OldColumn.IsNullable == true && info.IsNullable == false;
-        if (!narrowed && !becomesNotNull)
+        if (!narrowed && !facetsNarrowed && !becomesNotNull)
         {
             yield break;
         }
 
+        string from = facetsNarrowed ? DescribeFacets(info.OldColumn) : oldType ?? "(unspecified)";
+        string to = facetsNarrowed ? DescribeFacets(info) : newType ?? "(unspecified)";
+
         var reasons = new List<string>();
-        if (narrowed)
+        if (narrowed || facetsNarrowed)
         {
             reasons.Add("Narrowing the type truncates or rejects existing values that do not fit. "
                 + "Widen the type, or copy the data into a new column of the target type and drop the old one in a later migration.");
@@ -57,6 +64,43 @@ public sealed class AlterColumnNarrowingRule : IMigrationSafetyRule
             MigrationRiskLevel.Dangerous,
             migrationId,
             info.Describe(),
-            $"Altering '{info.Name}' from {oldType ?? "(unspecified)"} to {newType ?? "(unspecified)"}. " + string.Join(" ", reasons));
+            $"Altering '{info.Name}' from {from} to {to}. " + string.Join(" ", reasons));
+    }
+
+    private static bool FacetsNarrow(MigrationOperationInfo oldColumn, MigrationOperationInfo newColumn)
+    {
+        if (LengthNarrows(oldColumn.MaxLength, newColumn.MaxLength))
+        {
+            return true;
+        }
+
+        if (oldColumn.Precision is not int oldPrecision || oldColumn.Scale is not int oldScale
+            || newColumn.Precision is not int newPrecision || newColumn.Scale is not int newScale)
+        {
+            return false;
+        }
+
+        return newScale < oldScale || newPrecision - newScale < oldPrecision - oldScale;
+    }
+
+    // A null length is unbounded (max): going from unbounded to bounded narrows, going to unbounded widens.
+    private static bool LengthNarrows(int? oldLength, int? newLength)
+    {
+        if (newLength is null)
+        {
+            return false;
+        }
+
+        return oldLength is null || newLength < oldLength;
+    }
+
+    private static string DescribeFacets(MigrationOperationInfo column)
+    {
+        if (column.Precision is int precision && column.Scale is int scale)
+        {
+            return $"precision {precision}, scale {scale}";
+        }
+
+        return $"maxLength {column.MaxLength?.ToString() ?? "max"}";
     }
 }

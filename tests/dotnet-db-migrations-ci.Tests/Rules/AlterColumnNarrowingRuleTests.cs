@@ -168,4 +168,92 @@ public class AlterColumnNarrowingRuleTests
 
         Assert.Empty(rule.Evaluate("20261024_DropCode", new DropColumnOperation { Table = "Orders", Name = "Code" }));
     }
+
+    // Nested so the type is still named AlterColumnOperation: the rule derives the operation kind from the type name.
+    private static class Facets
+    {
+        public sealed class AlterColumnOperation
+        {
+            public string Table { get; set; } = "";
+            public string Name { get; set; } = "";
+            public string? ColumnType { get; set; }
+            public bool IsNullable { get; set; }
+            public int? MaxLength { get; set; }
+            public int? Precision { get; set; }
+            public int? Scale { get; set; }
+            public OldFacets? OldColumn { get; set; }
+        }
+
+        public sealed class OldFacets
+        {
+            public string? ColumnType { get; set; }
+            public bool IsNullable { get; set; }
+            public int? MaxLength { get; set; }
+            public int? Precision { get; set; }
+            public int? Scale { get; set; }
+        }
+    }
+
+    private static Facets.AlterColumnOperation CreateFacetAlter(
+        int? oldMaxLength = null, int? newMaxLength = null,
+        (int Precision, int Scale)? oldDecimal = null, (int Precision, int Scale)? newDecimal = null)
+    {
+        return new Facets.AlterColumnOperation
+        {
+            Table = "Orders",
+            Name = "Code",
+            MaxLength = newMaxLength,
+            Precision = newDecimal?.Precision,
+            Scale = newDecimal?.Scale,
+            OldColumn = new Facets.OldFacets
+            {
+                MaxLength = oldMaxLength,
+                Precision = oldDecimal?.Precision,
+                Scale = oldDecimal?.Scale,
+            },
+        };
+    }
+
+    [Fact]
+    public void Evaluate_MaxLengthShrinks_IsDangerous()
+    {
+        var rule = new AlterColumnNarrowingRule();
+
+        var finding = Assert.Single(rule.Evaluate("20261024_ShrinkMaxLength", CreateFacetAlter(oldMaxLength: 200, newMaxLength: 50)));
+
+        Assert.Equal("NarrowColumn", finding.RuleId);
+        Assert.Equal(MigrationRiskLevel.Dangerous, finding.Level);
+        Assert.Equal("AlterColumn Orders.Code", finding.Operation);
+        Assert.Contains("from maxLength 200 to maxLength 50", finding.Message);
+    }
+
+    [Fact]
+    public void Evaluate_MaxLengthGrows_NoFindings()
+    {
+        var rule = new AlterColumnNarrowingRule();
+
+        Assert.Empty(rule.Evaluate("20261024_GrowMaxLength", CreateFacetAlter(oldMaxLength: 50, newMaxLength: 200)));
+    }
+
+    [Fact]
+    public void Evaluate_MaxLengthFromUnboundedToBounded_IsDangerous()
+    {
+        var rule = new AlterColumnNarrowingRule();
+
+        var finding = Assert.Single(rule.Evaluate("20261024_BoundMaxLength", CreateFacetAlter(oldMaxLength: null, newMaxLength: 50)));
+
+        Assert.Equal(MigrationRiskLevel.Dangerous, finding.Level);
+        Assert.Contains("from maxLength max to maxLength 50", finding.Message);
+    }
+
+    [Fact]
+    public void Evaluate_PrecisionShrinks_IsDangerous()
+    {
+        var rule = new AlterColumnNarrowingRule();
+
+        var finding = Assert.Single(rule.Evaluate("20261024_ShrinkPrecision", CreateFacetAlter(oldDecimal: (18, 2), newDecimal: (10, 2))));
+
+        Assert.Equal(MigrationRiskLevel.Dangerous, finding.Level);
+        Assert.Contains("from precision 18, scale 2 to precision 10, scale 2", finding.Message);
+    }
 }

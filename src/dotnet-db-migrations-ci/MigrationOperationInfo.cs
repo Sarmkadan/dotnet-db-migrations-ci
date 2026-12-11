@@ -33,6 +33,21 @@ public sealed record MigrationOperationInfo(
     private const string TableSuffix = "Table";
 
     /// <summary>
+    /// Maximum length of a string column in characters. <c>null</c> means unbounded (<c>max</c>) or not set by the operation.
+    /// </summary>
+    public int? MaxLength { get; init; }
+
+    /// <summary>
+    /// Total number of digits of a decimal column. <c>null</c> when the operation does not set it.
+    /// </summary>
+    public int? Precision { get; init; }
+
+    /// <summary>
+    /// Number of digits to the right of the decimal point. <c>null</c> when the operation does not set it.
+    /// </summary>
+    public int? Scale { get; init; }
+
+    /// <summary>
     /// Reads an operation by reflection. Properties that the operation type does not declare are treated as <c>null</c>.
     /// </summary>
     /// <param name="operation">The migration operation instance, e.g. an EF Core <c>DropColumnOperation</c>.</param>
@@ -61,7 +76,12 @@ public sealed record MigrationOperationInfo(
             HasDefault: ReadProperty(operation, "DefaultValue") is not null
                 || ReadProperty(operation, "DefaultValueSql") is not null,
             Sql: ReadProperty(operation, "Sql") as string,
-            OldColumn: oldColumn is null ? null : From(oldColumn));
+            OldColumn: oldColumn is null ? null : From(oldColumn))
+        {
+            MaxLength = ReadProperty(operation, "MaxLength") as int?,
+            Precision = ReadProperty(operation, "Precision") as int?,
+            Scale = ReadProperty(operation, "Scale") as int?,
+        };
     }
 
     /// <summary>

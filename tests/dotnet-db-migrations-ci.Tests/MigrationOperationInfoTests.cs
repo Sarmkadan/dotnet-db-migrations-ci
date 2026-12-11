@@ -190,6 +190,25 @@ public class MigrationOperationInfoTests
         Assert.Null(info.OldColumn);
     }
 
+    private sealed class FacetColumnOperation
+    {
+        public string? Table { get; set; }
+        public string? Name { get; set; }
+        public int? MaxLength { get; set; }
+        public int? Precision { get; set; }
+        public int? Scale { get; set; }
+    }
+
+    [Fact]
+    public void From_ReadsMaxLengthPrecisionScale()
+    {
+        var info = MigrationOperationInfo.From(new FacetColumnOperation { Table = "Orders", Name = "Code", MaxLength = 50, Precision = 18, Scale = 2 });
+
+        Assert.Equal(50, info.MaxLength);
+        Assert.Equal(18, info.Precision);
+        Assert.Equal(2, info.Scale);
+    }
+
     [Fact]
     public void From_RawSql_ReadsSql()
     {
