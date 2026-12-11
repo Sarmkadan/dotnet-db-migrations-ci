@@ -174,6 +174,56 @@ public class GitHubAnnotationsReportWriterTests
     }
 
     [Fact]
+    public async Task WriteAsync_IncludeSql_WrapsSqlInStopCommands()
+    {
+        var writer = new GitHubAnnotationsReportWriter(includeSql: true, MigrationRiskLevel.Dangerous, () => "tok");
+        var result = MakeResult(blocked: false, sql: "SELECT 1;\n::error::forged");
+        using var sw = new StringWriter();
+
+        await writer.WriteAsync(result, sw);
+
+        var lines = sw.ToString().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToArray();
+        Assert.Equal(
+            new[]
+            {
+                "::group::Generated SQL",
+                "::stop-commands::tok",
+                "SELECT 1;",
+                "::error::forged",
+                "::tok::",
+                "::endgroup::",
+            },
+            lines);
+    }
+
+    [Fact]
+    public async Task WriteAsync_IncludeSql_DefaultToken_IsRandomPerCall()
+    {
+        var writer = new GitHubAnnotationsReportWriter(includeSql: true);
+        const string sql = "SELECT 1;";
+        var result = MakeResult(blocked: false, sql: sql);
+
+        using var first = new StringWriter();
+        using var second = new StringWriter();
+        await writer.WriteAsync(result, first);
+        await writer.WriteAsync(result, second);
+
+        string firstToken = ExtractStopCommandsToken(first.ToString());
+        string secondToken = ExtractStopCommandsToken(second.ToString());
+        Assert.NotEqual(firstToken, secondToken);
+        Assert.DoesNotContain(firstToken, sql);
+        Assert.DoesNotContain(secondToken, sql);
+        Assert.Contains($"::{firstToken}::", first.ToString());
+    }
+
+    private static string ExtractStopCommandsToken(string output)
+    {
+        const string prefix = "::stop-commands::";
+        var line = output.Split('\n').Select(l => l.TrimEnd('\r')).Single(l => l.StartsWith(prefix, StringComparison.Ordinal));
+        return line[prefix.Length..];
+    }
+
+    [Fact]
     public async Task WriteAsync_IncludeSql_False_NoSqlGroup()
     {
         var writer = new GitHubAnnotationsReportWriter(includeSql: false);
@@ -185,6 +235,7 @@ public class GitHubAnnotationsReportWriterTests
         var output = sw.ToString();
         Assert.DoesNotContain("::group::", output);
         Assert.DoesNotContain("::endgroup::", output);
+        Assert.DoesNotContain("::stop-commands::", output);
         Assert.DoesNotContain("ALTER TABLE Foo ADD Bar INT;", output);
     }
 

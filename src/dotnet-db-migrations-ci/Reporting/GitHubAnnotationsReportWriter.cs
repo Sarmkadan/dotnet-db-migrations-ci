@@ -11,6 +11,7 @@ public sealed class GitHubAnnotationsReportWriter : IMigrationReportWriter
 {
     private readonly bool _includeSql;
     private readonly MigrationRiskLevel _failOn;
+    private readonly Func<string> _tokenFactory;
 
     /// <summary>
     /// Creates a new <see cref="GitHubAnnotationsReportWriter"/>.
@@ -18,9 +19,21 @@ public sealed class GitHubAnnotationsReportWriter : IMigrationReportWriter
     /// <param name="includeSql">When <c>true</c>, the generated SQL is written inside a <c>Generated SQL</c> log group.</param>
     /// <param name="failOn">Threshold used to count findings in the blocked summary; should match <see cref="MigrationSafetyOptions.FailOn"/>.</param>
     public GitHubAnnotationsReportWriter(bool includeSql = false, MigrationRiskLevel failOn = MigrationRiskLevel.Dangerous)
+        : this(includeSql, failOn, NewStopCommandsToken)
+    {
+    }
+
+    /// <summary>
+    /// Creates a writer that takes the <c>stop-commands</c> token from <paramref name="tokenFactory"/> instead of a random value.
+    /// </summary>
+    /// <param name="includeSql">See the public constructor.</param>
+    /// <param name="failOn">See the public constructor.</param>
+    /// <param name="tokenFactory">Called once per <see cref="WriteAsync"/> call that writes SQL. The returned token must not occur in the SQL.</param>
+    internal GitHubAnnotationsReportWriter(bool includeSql, MigrationRiskLevel failOn, Func<string> tokenFactory)
     {
         _includeSql = includeSql;
         _failOn = failOn;
+        _tokenFactory = tokenFactory;
     }
 
     /// <inheritdoc />
@@ -61,8 +74,13 @@ public sealed class GitHubAnnotationsReportWriter : IMigrationReportWriter
 
         if (_includeSql)
         {
+            // SQL can contain text from PR-authored migrations (for example "::error::" in a comment).
+            // stop-commands keeps the runner from interpreting it until the matching token line resumes them.
+            string token = _tokenFactory();
             await output.WriteLineAsync("::group::Generated SQL".AsMemory(), cancellationToken).ConfigureAwait(false);
+            await output.WriteLineAsync($"::stop-commands::{token}".AsMemory(), cancellationToken).ConfigureAwait(false);
             await output.WriteLineAsync(result.Sql.AsMemory(), cancellationToken).ConfigureAwait(false);
+            await output.WriteLineAsync($"::{token}::".AsMemory(), cancellationToken).ConfigureAwait(false);
             await output.WriteLineAsync("::endgroup::".AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
@@ -79,6 +97,8 @@ public sealed class GitHubAnnotationsReportWriter : IMigrationReportWriter
             _ => throw new ArgumentOutOfRangeException(nameof(level), level, "Unknown risk level."),
         };
     }
+
+    private static string NewStopCommandsToken() => Guid.NewGuid().ToString("N");
 
     /// <summary>
     /// Escapes a workflow command message so it stays on one line and cannot be misread as a property delimiter.
