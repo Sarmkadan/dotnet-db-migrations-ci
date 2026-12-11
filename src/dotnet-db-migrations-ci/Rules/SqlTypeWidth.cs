@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace DotnetDbMigrationsCi.Rules;
@@ -93,7 +94,7 @@ internal static class SqlTypeWidth
             return int.MaxValue;
         }
 
-        return int.TryParse(type.Args[0], out int length) && length > 0 ? length : null;
+        return TryParseDigits(type.Args[0], out int length) && length > 0 ? length : null;
     }
 
     private static (int Precision, int Scale)? ParseDecimal(ParsedType type)
@@ -106,12 +107,12 @@ internal static class SqlTypeWidth
         // SQL Server defaults: bare decimal is decimal(18,0), and decimal(p) is decimal(p,0).
         int precision = 18;
         int scale = 0;
-        if (type.Args.Length >= 1 && !int.TryParse(type.Args[0], out precision))
+        if (type.Args.Length >= 1 && !TryParseDigits(type.Args[0], out precision))
         {
             return null;
         }
 
-        if (type.Args.Length == 2 && !int.TryParse(type.Args[1], out scale))
+        if (type.Args.Length == 2 && !TryParseDigits(type.Args[1], out scale))
         {
             return null;
         }
@@ -122,6 +123,12 @@ internal static class SqlTypeWidth
         }
 
         return (precision, scale);
+    }
+
+    // Plain unsigned digits only: no sign, no exponent, no culture-specific separators.
+    private static bool TryParseDigits(string text, out int value)
+    {
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
     }
 
     private sealed record ParsedType(string Name, string[] Args);
