@@ -48,6 +48,19 @@ public sealed record MigrationOperationInfo(
     public int? Scale { get; init; }
 
     /// <summary>
+    /// <c>true</c> when the column is computed from an SQL expression, i.e. the operation's <c>ComputedColumnSql</c> is non-empty.
+    /// The database evaluates the expression for existing rows, so adding the column does not fail on a non-empty table.
+    /// </summary>
+    public bool IsComputed { get; init; }
+
+    /// <summary>
+    /// <c>true</c> when the operation carries a non-null <c>SqlServer:Identity</c> or <c>Npgsql:ValueGenerationStrategy</c> annotation.
+    /// Detected by reflection on a public <c>FindAnnotation(string)</c> method, so the core library does not reference EF Core.
+    /// The database fills existing rows with generated values, so adding the column does not fail on a non-empty table.
+    /// </summary>
+    public bool IsIdentity { get; init; }
+
+    /// <summary>
     /// Reads an operation by reflection. Properties that the operation type does not declare are treated as <c>null</c>.
     /// </summary>
     /// <param name="operation">The migration operation instance, e.g. an EF Core <c>DropColumnOperation</c>.</param>
@@ -81,6 +94,8 @@ public sealed record MigrationOperationInfo(
             MaxLength = ReadProperty(operation, "MaxLength") as int?,
             Precision = ReadProperty(operation, "Precision") as int?,
             Scale = ReadProperty(operation, "Scale") as int?,
+            IsComputed = ReadProperty(operation, "ComputedColumnSql") is string computedSql && computedSql.Length > 0,
+            IsIdentity = HasAnnotation(operation, "SqlServer:Identity") || HasAnnotation(operation, "Npgsql:ValueGenerationStrategy"),
         };
     }
 
@@ -107,5 +122,27 @@ public sealed record MigrationOperationInfo(
             .FirstOrDefault(p => p.Name == name && p.CanRead && p.GetIndexParameters().Length == 0);
 
         return property?.GetValue(operation);
+    }
+
+    private static bool HasAnnotation(object operation, string name)
+    {
+        MethodInfo? findAnnotation = operation.GetType().GetMethod(
+            "FindAnnotation",
+            BindingFlags.Public | BindingFlags.Instance,
+            binder: null,
+            types: [typeof(string)],
+            modifiers: null);
+
+        object? annotation = findAnnotation?.Invoke(operation, [name]);
+        if (annotation is null)
+        {
+            return false;
+        }
+
+        object? value = annotation.GetType()
+            .GetProperty("Value", BindingFlags.Public | BindingFlags.Instance)?
+            .GetValue(annotation);
+
+        return value is not null;
     }
 }

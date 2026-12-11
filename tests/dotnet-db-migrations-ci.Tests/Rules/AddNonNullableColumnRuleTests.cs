@@ -14,6 +14,16 @@ public class AddNonNullableColumnRuleTests
         public object? DefaultValue { get; set; }
         public string? DefaultValueSql { get; set; }
         public string? ColumnType { get; set; }
+        public string? ComputedColumnSql { get; set; }
+        public bool HasIdentity { get; set; }
+
+        public Annotation? FindAnnotation(string annotationName) =>
+            HasIdentity && annotationName == "SqlServer:Identity" ? new Annotation("1, 1") : null;
+    }
+
+    private sealed class Annotation(object value)
+    {
+        public object Value { get; } = value;
     }
 
     private sealed class AlterColumnOperation
@@ -35,6 +45,7 @@ public class AddNonNullableColumnRuleTests
         public string Table { get; set; } = "";
         public string Name { get; set; } = "";
     }
+
 
     [Theory]
     [InlineData(null, null)]
@@ -105,6 +116,54 @@ public class AddNonNullableColumnRuleTests
         }));
 
         Assert.Equal(MigrationRiskLevel.Warning, finding.Level);
+    }
+
+    [Fact]
+    public void Evaluate_NonNullableComputedColumn_ReturnsNoFindings()
+    {
+        var rule = new AddNonNullableColumnRule();
+
+        var findings = rule.Evaluate("20261024_AddTotal", new AddColumnOperation
+        {
+            Table = "Orders",
+            Name = "Total",
+            IsNullable = false,
+            ComputedColumnSql = "[A]+1",
+        });
+
+        Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void Evaluate_NonNullableEmptyComputedSql_StillDangerous()
+    {
+        var rule = new AddNonNullableColumnRule();
+
+        var finding = Assert.Single(rule.Evaluate("20261024_AddTotal", new AddColumnOperation
+        {
+            Table = "Orders",
+            Name = "Total",
+            IsNullable = false,
+            ComputedColumnSql = "",
+        }));
+
+        Assert.Equal(MigrationRiskLevel.Dangerous, finding.Level);
+    }
+
+    [Fact]
+    public void Evaluate_NonNullableIdentityColumn_ReturnsNoFindings()
+    {
+        var rule = new AddNonNullableColumnRule();
+
+        var findings = rule.Evaluate("20261024_AddId", new AddColumnOperation
+        {
+            Table = "Orders",
+            Name = "Seq",
+            IsNullable = false,
+            HasIdentity = true,
+        });
+
+        Assert.Empty(findings);
     }
 
     [Fact]

@@ -29,6 +29,12 @@ public sealed class AddNonNullableColumnRule : IMigrationSafetyRule
             yield break;
         }
 
+        // Computed and identity columns are filled by the database for existing rows, so adding them does not fail.
+        if (info.IsComputed || info.IsIdentity)
+        {
+            yield break;
+        }
+
         if (info.HasDefault)
         {
             yield return new MigrationFinding(
