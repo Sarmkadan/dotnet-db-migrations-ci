@@ -31,6 +31,12 @@ public class RawSqlRuleTests
     [InlineData("/* DELETE FROM Orders */ SELECT 1", MigrationRiskLevel.Warning)]
     [InlineData("CREATE INDEX IX ON Orders(Id)", MigrationRiskLevel.Warning)]
     [InlineData("UPDATE Orders SET Status = 1\nGO\nSELECT 1", MigrationRiskLevel.Dangerous)]
+    [InlineData("UPDATE T SET Note = 'a;b' WHERE Id = 1", MigrationRiskLevel.Warning)]
+    [InlineData("UPDATE T SET Note = '--x' WHERE Id = 1", MigrationRiskLevel.Warning)]
+    [InlineData("INSERT INTO Log VALUES ('DROP TABLE x')", MigrationRiskLevel.Warning)]
+    [InlineData("UPDATE Orders SET Total = (SELECT SUM(x) FROM Lines WHERE Lines.OrderId = Orders.Id)", MigrationRiskLevel.Dangerous)]
+    [InlineData("DELETE FROM T WHERE Id IN (SELECT Id FROM U)", MigrationRiskLevel.Warning)]
+    [InlineData("SELECT 'it''s'; DROP TABLE x", MigrationRiskLevel.Dangerous)]
     [InlineData("", MigrationRiskLevel.Safe)]
     [InlineData("   ", MigrationRiskLevel.Safe)]
     [InlineData(null, MigrationRiskLevel.Safe)]
@@ -53,6 +59,7 @@ public class RawSqlRuleTests
     [InlineData("DELETE FROM Orders", "DELETE FROM")]
     [InlineData("UPDATE Orders SET Status = 1", "UPDATE ... SET")]
     [InlineData("UPDATE A SET X=1 WHERE Id=1;\nDELETE FROM B", "DELETE FROM")]
+    [InlineData("UPDATE Orders SET Total = (SELECT SUM(x) FROM Lines WHERE Lines.OrderId = Orders.Id)", "UPDATE ... SET")]
     public void Evaluate_DangerousSql_MessageNamesMatchedKeyword(string sql, string keyword)
     {
         var rule = new RawSqlRule();
