@@ -5,6 +5,9 @@ namespace DotnetDbMigrationsCi.Reporting;
 /// </summary>
 public sealed class ConsoleReportWriter : IMigrationReportWriter
 {
+    private const int MinRuleIdWidth = 12;
+    private const int MinLevelWidth = 12;
+
     private readonly bool _includeSql;
 
     /// <summary>
@@ -41,16 +44,22 @@ public sealed class ConsoleReportWriter : IMigrationReportWriter
             int warningCount = 0;
             int safeCount = 0;
 
+            int ruleIdWidth = Math.Max(MinRuleIdWidth, result.Findings.Max(f => f.RuleId.Length));
+            int levelWidth = Math.Max(MinLevelWidth, result.Findings.Max(f => $"[{f.Level}]".Length));
+            string messageIndent = new string(' ', levelWidth + 1);
+
             foreach (var finding in result.Findings)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
                 string level = $"[{finding.Level}]";
-                string line = $"{level,-12} {finding.RuleId,-12} {finding.Migration}  {finding.Operation}";
+                string line = $"{level.PadRight(levelWidth)} {finding.RuleId.PadRight(ruleIdWidth)} {finding.Migration}  {finding.Operation}";
                 await output.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
 
-                string messageLine = $"{"",12} {finding.Message}";
-                await output.WriteLineAsync(messageLine.AsMemory(), cancellationToken).ConfigureAwait(false);
+                foreach (var messageLine in finding.Message.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None))
+                {
+                    await output.WriteLineAsync($"{messageIndent}{messageLine}".AsMemory(), cancellationToken).ConfigureAwait(false);
+                }
 
                 switch (finding.Level)
                 {
@@ -78,7 +87,8 @@ public sealed class ConsoleReportWriter : IMigrationReportWriter
         {
             await output.WriteLineAsync(default(ReadOnlyMemory<char>), cancellationToken).ConfigureAwait(false);
             await output.WriteLineAsync("--- SQL ---".AsMemory(), cancellationToken).ConfigureAwait(false);
-            await output.WriteLineAsync(result.Sql.AsMemory(), cancellationToken).ConfigureAwait(false);
+            string sqlText = string.IsNullOrWhiteSpace(result.Sql) ? "(empty script)" : result.Sql;
+            await output.WriteLineAsync(sqlText.AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
         await output.FlushAsync(cancellationToken).ConfigureAwait(false);

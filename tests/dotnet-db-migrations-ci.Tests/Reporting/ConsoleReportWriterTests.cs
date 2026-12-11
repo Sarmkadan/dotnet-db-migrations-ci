@@ -135,6 +135,61 @@ public class ConsoleReportWriterTests
     }
 
     [Fact]
+    public async Task WriteAsync_LongRuleId_AlignsMigrationColumn()
+    {
+        var findings = new[]
+        {
+            new MigrationFinding("DropTable", MigrationRiskLevel.Dangerous, "M1", "DropTable Orders", "Dropping a table destroys data."),
+            new MigrationFinding("AddNonNullableColumn", MigrationRiskLevel.Warning, "M1", "AddColumn Orders.Code", "Needs a default."),
+        };
+        var writer = new ConsoleReportWriter();
+        var result = MakeResult(blocked: true, sql: "", findings);
+        using var sw = new StringWriter();
+
+        await writer.WriteAsync(result, sw);
+
+        var lines = sw.ToString().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Contains(" M1  ")).ToArray();
+        Assert.Equal(2, lines.Length);
+        Assert.Equal(lines[0].IndexOf("M1", StringComparison.Ordinal), lines[1].IndexOf("M1", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task WriteAsync_MultilineMessage_IndentsContinuationLines()
+    {
+        var findings = new[]
+        {
+            new MigrationFinding("DropTable", MigrationRiskLevel.Dangerous, "M1", "DropTable Orders", "a\nb"),
+        };
+        var writer = new ConsoleReportWriter();
+        var result = MakeResult(blocked: true, sql: "", findings);
+        using var sw = new StringWriter();
+
+        await writer.WriteAsync(result, sw);
+
+        var lines = sw.ToString().Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
+        int aIndex = Array.FindIndex(lines, l => l.TrimStart().StartsWith("a", StringComparison.Ordinal));
+        Assert.True(aIndex >= 0);
+        string aPrefix = lines[aIndex][..(lines[aIndex].Length - lines[aIndex].TrimStart().Length)];
+        Assert.Equal("b", lines[aIndex + 1].TrimStart());
+        Assert.StartsWith(aPrefix, lines[aIndex + 1]);
+        Assert.Equal(aPrefix.Length, lines[aIndex + 1].Length - "b".Length);
+    }
+
+    [Fact]
+    public async Task WriteAsync_IncludeSqlEmptyScript_PrintsPlaceholder()
+    {
+        var writer = new ConsoleReportWriter(includeSql: true);
+        var result = MakeResult(blocked: false, sql: "");
+        using var sw = new StringWriter();
+
+        await writer.WriteAsync(result, sw);
+
+        var output = sw.ToString();
+        Assert.Contains("--- SQL ---", output);
+        Assert.Contains("(empty script)", output);
+    }
+
+    [Fact]
     public async Task WriteAsync_NotBlocked_ResultOk()
     {
         var findings = new[]
