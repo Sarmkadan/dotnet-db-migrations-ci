@@ -18,10 +18,32 @@ public sealed class InMemoryMigrationOperationSource : IMigrationOperationSource
     /// with one line per operation type name.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="migrations"/> is <c>null</c>.</exception>
-    /// <exception cref="ArgumentException">Two migrations share the same <see cref="PendingMigration.Id"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// A migration is <c>null</c>, has a null or blank <see cref="PendingMigration.Id"/> or null <see cref="PendingMigration.Operations"/>,
+    /// or two migrations share the same <see cref="PendingMigration.Id"/>.
+    /// </exception>
     public InMemoryMigrationOperationSource(IEnumerable<PendingMigration> migrations, Func<PendingMigration, string>? sqlRenderer = null)
     {
         _migrations = (migrations ?? throw new ArgumentNullException(nameof(migrations))).ToList();
+
+        for (var i = 0; i < _migrations.Count; i++)
+        {
+            var migration = _migrations[i];
+            if (migration is null)
+            {
+                throw new ArgumentException($"Migration at index {i} is null.", nameof(migrations));
+            }
+
+            if (string.IsNullOrWhiteSpace(migration.Id))
+            {
+                throw new ArgumentException($"Migration at index {i} has a null or blank id.", nameof(migrations));
+            }
+
+            if (migration.Operations is null)
+            {
+                throw new ArgumentException($"Migration '{migration.Id}' at index {i} has null operations.", nameof(migrations));
+            }
+        }
 
         if (_migrations.Select(m => m.Id).Distinct(StringComparer.Ordinal).Count() != _migrations.Count)
         {
@@ -32,16 +54,28 @@ public sealed class InMemoryMigrationOperationSource : IMigrationOperationSource
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">
+    /// <paramref name="toMigration"/> precedes <paramref name="fromMigration"/>, or an id is not found.
+    /// Down migrations are not analysed, so a reversed range is rejected rather than returned empty.
+    /// </exception>
     public Task<IReadOnlyList<PendingMigration>> GetPendingAsync(string? fromMigration, string? toMigration, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var start = fromMigration is null ? 0 : IndexOf(fromMigration, nameof(fromMigration)) + 1;
-        var end = toMigration is null ? _migrations.Count : IndexOf(toMigration, nameof(toMigration)) + 1;
+        var fromIndex = fromMigration is null ? -1 : IndexOf(fromMigration, nameof(fromMigration));
+        var toIndex = toMigration is null ? _migrations.Count - 1 : IndexOf(toMigration, nameof(toMigration));
 
-        IReadOnlyList<PendingMigration> result = end > start
-            ? _migrations.GetRange(start, end - start)
-            : Array.Empty<PendingMigration>();
+        if (fromMigration is not null && toMigration is not null && toIndex < fromIndex)
+        {
+            throw new ArgumentException(
+                $"ToMigration '{toMigration}' precedes FromMigration '{fromMigration}'; down migrations are not analysed.",
+                nameof(toMigration));
+        }
+
+        var start = fromIndex + 1;
+        var end = toIndex + 1;
+
+        IReadOnlyList<PendingMigration> result = _migrations.GetRange(start, end - start);
 
         return Task.FromResult(result);
     }

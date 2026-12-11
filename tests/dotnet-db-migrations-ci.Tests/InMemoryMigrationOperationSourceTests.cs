@@ -49,9 +49,12 @@ public class InMemoryMigrationOperationSourceTests
     }
 
     [Fact]
-    public async Task GetPending_ToBeforeFrom_ReturnsEmpty()
+    public async Task GetPending_ToBeforeFrom_Throws()
     {
-        Assert.Empty(await PendingIdsAsync(CreateSource(), "003_Orders", "001_Init"));
+        var source = CreateSource();
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => source.GetPendingAsync("003_Orders", "001_Init"));
+        Assert.Equal("toMigration", ex.ParamName);
+        Assert.Contains("'001_Init' precedes FromMigration '003_Orders'", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -80,6 +83,55 @@ public class InMemoryMigrationOperationSourceTests
         };
 
         Assert.Throws<ArgumentException>(() => new InMemoryMigrationOperationSource(migrations));
+    }
+
+    [Fact]
+    public void Constructor_NullElement_Throws()
+    {
+        var migrations = new[]
+        {
+            new PendingMigration("001_Init", Array.Empty<object>()),
+            null!,
+        };
+
+        var ex = Assert.Throws<ArgumentException>(() => new InMemoryMigrationOperationSource(migrations));
+        Assert.Equal("migrations", ex.ParamName);
+        Assert.Contains("index 1", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Constructor_BlankId_Throws(string? id)
+    {
+        var migrations = new[] { new PendingMigration(id!, Array.Empty<object>()) };
+
+        var ex = Assert.Throws<ArgumentException>(() => new InMemoryMigrationOperationSource(migrations));
+        Assert.Equal("migrations", ex.ParamName);
+        Assert.Contains("index 0", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Constructor_NullOperations_Throws()
+    {
+        var migrations = new[] { new PendingMigration("001_Init", null!) };
+
+        var ex = Assert.Throws<ArgumentException>(() => new InMemoryMigrationOperationSource(migrations));
+        Assert.Equal("migrations", ex.ParamName);
+        Assert.Contains("'001_Init' at index 0", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Constructor_SourceListMutatedAfterwards_DoesNotAffectSource()
+    {
+        var migrations = new List<PendingMigration> { new("001_Init", Array.Empty<object>()) };
+        var source = new InMemoryMigrationOperationSource(migrations);
+
+        migrations.Add(new PendingMigration("002_Users", Array.Empty<object>()));
+        migrations.Clear();
+
+        Assert.Equal(new[] { "001_Init" }, await PendingIdsAsync(source, null, null));
     }
 
     [Fact]
